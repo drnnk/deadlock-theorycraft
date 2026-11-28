@@ -812,7 +812,10 @@
     const hero = E.idx.heroById.get(S.heroId);
     const rk = E.rank(S, S.ctx);
     const x = rk.list.find((y) => y.cls === cls);
-    const ins = E.playerInsights(S, S.ctx, null).rows.find((y) => y.item.cls === cls);
+    // avis au même moment de la partie que l'atelier (items déjà choisis + un petit achat)
+    const spentNow = S.items.reduce((a, c) => a + (itemBy(c)?.cost || 0), 0);
+    const minuteNow = Math.max(1, Math.round((spentNow + 800) / (rk.before.ctx.soulsPerMin || 900)));
+    const ins = E.playerInsights(S, S.ctx, minuteNow).rows.find((y) => y.item.cls === cls);
     const owned = S.items.includes(cls);
     const texts = (it.text || []).filter((t, k, a2) => a2.findIndex((u) => u.text === t.text) === k);
     d.innerHTML = `<div class="paper" style="max-width:720px;margin:auto">
@@ -825,7 +828,7 @@
         <ul>${(x.story.length ? x.story : ['Rien de chiffrable sur les dégâts ou la survie.']).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : owned ? '<p class="note">Déjà dans ton build.</p>' : ''}
       ${(() => { if (!x || x.price < 1600) return ''; const bd = E.bundleAlternative(S, S.ctx, cls, rk); if (!bd) return ''; const t = E.bundleSentence(bd, it.name); return `<h4>Même prix, autre choix</h4><p class="${t.con ? 'down' : 'up'}" style="font-weight:600">${esc(t.con || t.pro)}</p>`; })()}
       ${E.counterInfo(it) && !(ins && ins.verdict.code === 'contre') ? `<h4>Item de contre</h4><p>${esc(E.counterInfo(it))}</p>` : ''}
-      ${ins ? `<h4>Mon avis (${esc(hero.name)})</h4><p>${esc(ins.verdict.text)} ${fmt(ins.share * 100, 1)} % des achats, ${fmt(ins.wr * 100, 1)} % de victoires${ins.reliable ? '' : ' (écart pas fiable)'}.${x && x.status.code !== 'ok' ? ' Attention : ' + esc(x.status.why) + '.' : ''}</p>` : ''}
+      ${ins ? `<h4>Mon avis (${esc(hero.name)}, vers la minute ${minuteNow})</h4><p>${esc(ins.verdict.text)} À ce moment : ${fmt(ins.share * 100, 1)} % des achats, ${fmt(ins.wr * 100, 1)} % de victoires${ins.reliable ? '' : ' (écart trop petit pour conclure)'}.${x && x.status.code !== 'ok' ? ' Attention : ' + esc(x.status.why) + '.' : ''}</p>` : ''}
       <div class="acts">${owned ? '<span class="note">Déjà dans ton build.</span>' : `<button class="btn buy" data-pick="${esc(cls)}" data-close-after="1">Je prends ${esc(it.name)}</button>`}</div>
     </div>`;
     if (!d.open) d.showModal();
