@@ -467,6 +467,8 @@
     const perHit = bulletHitDamage * hsMult * bulletMult;
 
     const fired = ammoFired(core, c.T); // munitions tirées pendant le combat
+    const period = core.magTime + core.reload;
+    const reloadsInT = Math.floor(c.T / period) + ((c.T % period) > core.magTime ? 1 : 0);
     const shotsFired = fired / core.burst * core.burst; // un tir = une munition
     const hits = shotsFired * core.pellets * c.accuracy;
     const weaponDmg = hits * perHit;
@@ -537,7 +539,7 @@
       stats: {
         level: lvl, maxHp, baseHp, bulletRes, spiritRes, regen, bulletLs: s.bulletLs, spiritLs: s.spiritLs,
         spirit: s.spiritTotal, weaponPct: s.weaponPct + invest.weapon.bonus / 100, fireRatePct: s.fireRatePct,
-        clip: core.clip, reload: core.reload, magTime: core.magTime, perBullet: baseBullet * weaponMult, baseBullet,
+        clip: core.clip, reload: core.reload, magTime: core.magTime, reloadsInT, perBullet: baseBullet * weaponMult, baseBullet,
         burstDps, sustainedDps, falloff: fall, crit, cdr: stackMul(s.cdrList), durationPct: s.durationPct,
         bulletShred, spiritShred, spiritAmp: s.spiritAmpPct, moveSpeed: s.moveSpeed, sprint: s.sprint, stamina: s.stamina,
         statusRes: s.statusRes, meleeRes: s.meleeRes, allDmgPct: s.allDmgPct, enemyDmgReduction: s.enemyDmgReduction,
@@ -597,6 +599,61 @@
     }
     return r;
   }
+  // Raisons principales, en clair, triées par importance : [{ text, weight }].
+  function story(before, after) {
+    const T = after.ctx.T, sb = before.stats, sa = after.stats, out = [];
+    const n0 = (x) => Math.round(x);
+    // arme
+    const dW = after.totals.weapon - before.totals.weapon;
+    if (Math.abs(dW) >= 1) {
+      const why = [];
+      if (Math.abs(sa.weaponPct - sb.weaponPct) > 1e-6) why.push(`dégâts d'arme ${fmtPct(sb.weaponPct)} → ${fmtPct(sa.weaponPct)}`);
+      if (Math.abs(sa.fireRatePct - sb.fireRatePct) > 1e-6) why.push(`cadence ${fmtPct(sb.fireRatePct)} → ${fmtPct(sa.fireRatePct)}`);
+      if (sa.clip !== sb.clip) why.push(`chargeur ${sb.clip} → ${sa.clip} balles`);
+      if (sa.reloadsInT !== sb.reloadsInT) why.push(sa.reloadsInT < sb.reloadsInT ? (sa.reloadsInT === 0 ? `plus besoin de recharger en ${T} s` : `${sb.reloadsInT} → ${sa.reloadsInT} rechargements en ${T} s`) : `${sa.reloadsInT} rechargements en ${T} s`);
+      if (sa.bulletShred - sb.bulletShred > 1e-4) why.push(`armure balles de la cible −${(sa.bulletShred * 100).toFixed(0)} %`);
+      if (Math.abs(sa.allDmgPct - sb.allDmgPct) > 1e-6) why.push(`tous les dégâts ${fmtPct(sa.allDmgPct)}`);
+      out.push({ weight: Math.abs(dW), text: `Arme ${dW > 0 ? '+' : ''}${n0(dW)} dégâts en ${T} s${why.length ? ' : ' + why.join(', ') : ''}` });
+    }
+    // sorts
+    after.abilities.forEach((a, k) => {
+      const b = before.abilities[k];
+      const d = (a.raw - b.raw) * after.ctx.abilityHit * (1 - after.target.spiritRes + after.stats.spiritShred);
+      if (Math.abs(a.raw - b.raw) < 1) return;
+      const why = [];
+      if (Math.abs(a.spirit - b.spirit) > 0.05) why.push(`spirit ${n0(b.spirit)} → ${n0(a.spirit)}`);
+      if (Math.abs(a.perCast - b.perCast) > 0.5) why.push(`${n0(b.perCast)} → ${n0(a.perCast)} par lancer`);
+      if (a.casts !== b.casts) why.push(`${b.casts} → ${a.casts} lancers (recharge ${b.cdEff.toFixed(1)} → ${a.cdEff.toFixed(1)} s)`);
+      out.push({ weight: Math.abs(d), text: `${a.name} ${d >= 0 ? '+' : ''}${n0(d)} dégâts : ${why.join(', ')}` });
+    });
+    // effets d'items
+    for (const p of after.procs) {
+      const pb = before.procs.find((q) => q.cls === p.cls);
+      const d = (p.bullet + p.spirit) - (pb ? pb.bullet + pb.spirit : 0);
+      if (d >= 1) out.push({ weight: d, text: `${p.name} : +${n0(d)} dégâts en ${T} s${p.notes ? ' (' + p.notes + ')' : ''}` });
+    }
+    const dSpiritAll = (after.totals.spirit - before.totals.spirit) - out.filter((o) => o.kind === 'spirit').reduce((a, o) => a + o.weight, 0);
+    if (sa.spiritShred - sb.spiritShred > 1e-4) out.push({ weight: Math.max(1, dSpiritAll / 2), text: `Résistance spirit de la cible −${(sa.spiritShred * 100).toFixed(0)} %` });
+    // survie
+    const dE = after.totals.ehp - before.totals.ehp;
+    if (Math.abs(dE) >= 1) {
+      const why = [];
+      if (Math.abs(sa.maxHp - sb.maxHp) > 0.5) why.push(`PV ${n0(sb.maxHp)} → ${n0(sa.maxHp)}`);
+      if (Math.abs(sa.bulletRes - sb.bulletRes) > 1e-4) why.push(`résistance balles ${(sb.bulletRes * 100).toFixed(0)} → ${(sa.bulletRes * 100).toFixed(0)} %`);
+      if (Math.abs(sa.spiritRes - sb.spiritRes) > 1e-4) why.push(`résistance spirit ${(sb.spiritRes * 100).toFixed(0)} → ${(sa.spiritRes * 100).toFixed(0)} %`);
+      if (after.totals.barrier - before.totals.barrier > 0.5) why.push(`barrière ${n0(after.totals.barrier - before.totals.barrier)}`);
+      const dh = after.totals.heal - before.totals.heal;
+      if (Math.abs(dh) > 0.5) why.push(`${dh > 0 ? '+' : ''}${n0(dh)} soins en ${T} s`);
+      if (Math.abs(sa.enemyDmgReduction - sb.enemyDmgReduction) > 1e-4) why.push(`la cible fait −${(sa.enemyDmgReduction * 100).toFixed(0)} % de dégâts`);
+      // le poids de la survie est ramené à l'échelle des dégâts via les pourcentages
+      const w = before.totals.ehp > 0 && before.totals.total > 0 ? Math.abs(dE) / before.totals.ehp * before.totals.total : Math.abs(dE);
+      out.push({ weight: w, text: `Survie ${dE > 0 ? '+' : ''}${n0(dE)} PV effectifs${why.length ? ' : ' + why.join(', ') : ''}` });
+    }
+    for (const slot of ['weapon', 'vitality', 'spirit']) {
+      if (after.invest[slot].bonus !== before.invest[slot].bonus) out.push({ weight: 0.1, text: `Débloque le bonus d'investissement ${SLOT_FR[slot]} (${after.invest[slot].bonus}${slot === 'spirit' ? ' spirit' : ' %'})` });
+    }
+    return out.sort((a, b) => b.weight - a.weight).map((o) => o.text);
+  }
   const SLOT_FR = { weapon: 'arme', vitality: 'vitalité', spirit: 'spirit' };
   const fmtPct = (x) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(0)} %`;
 
@@ -621,13 +678,72 @@
         cls: it.cls, name: it.name, img: it.img, slot: it.slot, tier: it.tier, cost: it.cost, price, replaces, extraSlot,
         affordable: price <= (state.souls || 0), wait, fits: extraSlot === 0 || free > 0,
         dDps: sc.dDps, dEhp: sc.dEhp, value: sc.value, perK: price > 0 ? sc.value / (price / 1000) : sc.value * 10,
-        status: itemStatus(it), reasons: explain(before, after),
+        status: itemStatus(it), reasons: explain(before, after), story: story(before, after), dmgGain: after.totals.total - before.totals.total, ehpGain: after.totals.ehp - before.totals.ehp,
         abilityDelta: after.abilities.map((a, k) => ({ name: a.name, before: before.abilities[k].raw, after: a.raw })),
       });
     }
     const key = perSlot ? 'value' : 'perK';
     res.sort((a, b) => b[key] - a[key]);
     return { before, list: res, mode: perSlot ? 'slot' : 'soul', free };
+  }
+
+  // Ordre d'achat conseillé : on achète le meilleur item, on recommence, etc.
+  // Le coût d'un emplacement augmente avec la partie (la moitié d'un item moyen), pour ne pas remplir
+  // le build de petits items. Quand tout est plein, on revend l'item qui rapporte le moins.
+  function buildPath(state, ctxIn, opts = {}) {
+    const c = resolveCtx(ctxIn);
+    const maxSteps = opts.steps || 12;
+    const cap = opts.maxNetWorth || 50000;
+    let items = [...(state.items || [])];
+    const spent0 = items.reduce((a, cls) => a + (idx.itemByCls.get(cls)?.cost || 0), 0);
+    let netWorth = Math.max(spent0, 800);
+    let cumul = 0;
+    const steps = [];
+    for (let n = 0; n < maxSteps && netWorth < cap; n++) {
+      const cur = { ...state, items, netWorth };
+      const before = compute(cur, c);
+      const free = c.maxSlots - items.length;
+      const slotPrice = 0.5 * netWorth / c.maxSlots;
+      // si plein : l'item possédé dont la perte coûte le moins
+      let sell = null;
+      if (free <= 0) {
+        let best = Infinity;
+        for (const o of items) {
+          const after = compute({ ...cur, items: items.filter((x) => x !== o) }, c);
+          const loss = -score(before, after, c.weight).value;
+          if (loss < best) { best = loss; sell = o; }
+        }
+      }
+      let pick = null;
+      for (const it of G.items) {
+        if (it.legendary || items.includes(it.cls)) continue;
+        if ((idx.upgradeOf.get(it.cls) || []).some((u) => items.includes(u))) continue;
+        const { price, replaces } = priceFor(it, items);
+        const needSlot = replaces.length === 0;
+        if (needSlot && free <= 0 && !sell) continue;
+        const sold = needSlot && free <= 0 ? sell : null;
+        const nextItems = [...items.filter((x) => !replaces.includes(x) && x !== sold), it.cls];
+        const nw = netWorth + price;
+        const after = compute({ ...state, items: nextItems, netWorth: nw }, c);
+        const base = compute({ ...cur, netWorth: nw }, c); // même niveau : on ne compte que l'item
+        const sc = score(base, after, c.weight);
+        const refund = sold ? Math.floor((idx.itemByCls.get(sold)?.cost || 0) / 2) : 0;
+        const cost = Math.max(1, price - refund) + (needSlot && free > 0 ? slotPrice : 0);
+        const v = sc.value / (cost / 1000);
+        if (sc.value > 0 && (!pick || v > pick.v)) pick = { it, price, replaces, sold, refund, after, base, sc, v, nextItems };
+      }
+      if (!pick) break;
+      cumul += pick.price - pick.refund;
+      netWorth += pick.price;
+      items = pick.nextItems;
+      steps.push({
+        n: n + 1, cls: pick.it.cls, name: pick.it.name, img: pick.it.img, slot: pick.it.slot, price: pick.price, cost: pick.it.cost,
+        replaces: pick.replaces, sell: pick.sold, sellName: pick.sold ? idx.itemByCls.get(pick.sold).name : null, refund: pick.refund,
+        cumul, netWorth, dDps: pick.sc.dDps, dEhp: pick.sc.dEhp, story: story(pick.base, pick.after), status: itemStatus(pick.it),
+        affordableNow: cumul <= (state.souls || 0),
+      });
+    }
+    return steps;
   }
 
   // Revente : vendre un item possédé (50 % remboursés) pour en acheter un autre.
@@ -715,7 +831,7 @@
   }
 
   const api = {
-    heroProfiles, popularFor, playerSlotShare,
+    heroProfiles, popularFor, playerSlotShare, buildPath,
     init, compute, stageFor, rank, sellOptions, coverage, itemStatus, priceFor, weaponCore, investBonus, heroLevel, targetFor,
     PRESETS, DISTANCES, TARGETS, DEFAULT_CTX, PROCS, UNITS_PER_M, RELOAD_EXTRA,
     get data() { return G; }, idx,

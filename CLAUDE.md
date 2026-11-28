@@ -27,6 +27,6 @@ courtes, concrètes, en français. Jamais de tiret cadratin.
 
 ## Prochaines étapes
 
-1. Modèles spécifiques des héros dont le kit passe par l'arme (Haze : Fixation, Bullet Dance…).
+1. Sorts : compter soins, contrôles et effets spéciaux (le spirit est sous-estimé sur les héros spirit). Modèles spécifiques des héros dont le kit passe par l'arme (Haze : Fixation, Bullet Dance…).
 2. Mesures sandbox de l'utilisateur → tests, puis corriger les hypothèses.
 3. Phase 2 : fenêtre « toujours au premier plan » sous Windows.

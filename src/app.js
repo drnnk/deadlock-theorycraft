@@ -178,6 +178,7 @@
             ${x.replaces.length ? `<span>remplace ${esc(x.replaces.map((c) => itemBy(c).name).join(', '))}</span>` : ''}
             ${isLater ? `<span>dans ~${fmt(x.wait, 1)} min</span>` : ''}
           </div>
+          ${x.story.length ? `<div class="story">${x.story.slice(0, 2).map((t) => `<div>• ${esc(t)}</div>`).join('')}</div>` : '<div class="story"><div>• Rien de chiffrable sur les dégâts ou la survie ici.</div></div>'}
           <div class="gains">
             <span>Dégâts ${pct(x.dDps, 1)}</span><div class="bar"><i class="c-weapon" style="width:${Math.max(0, x.dDps) / maxV * 100}%"></i></div>
             <span>Survie ${pct(x.dEhp, 1)}</span><div class="bar"><i class="c-vitality" style="width:${Math.max(0, x.dEhp) / maxV * 100}%"></i></div>
@@ -189,11 +190,73 @@
     };
     return `
       <div class="board-head"><div class="title-strip">QUOI ACHETER<small>CLASSEMENT PAR ÂME DÉPENSÉE</small></div>${headSummary(r)}</div>
-      <p class="note">${modeTxt} Score = ${fmt(S.ctx.weight * 100)} % dégâts + ${fmt((1 - S.ctx.weight) * 100)} % survie. Clique une ligne pour voir le détail.</p>
+      ${pathBlock(r)}
+      ${verdict(now, later, r)}
+      <p class="note">${modeTxt} Score = ${fmt(S.ctx.weight * 100)} % dégâts + ${fmt((1 - S.ctx.weight) * 100)} % survie. Clique une ligne pour tout le détail.</p>
       <div class="section-title"><span class="tag"><i class="soul"></i> ${fmt(S.souls)}</span><span class="t">Achetable maintenant</span><hr></div>
       <div class="rank">${now.length ? now.slice(0, 25).map((x, k) => row(x, k, false)).join('') : '<p class="note">Rien d\'achetable avec tes âmes actuelles.</p>'}</div>
       <div class="section-title"><span class="t">Plus tard (à ${fmt(S.ctx.soulsPerMin)} âmes/min)</span><hr></div>
       <div class="rank">${later.map((x, k) => row(x, k, true)).join('')}</div>`;
+  }
+
+  // Ordre d'achat : item 1, puis 2, puis 3…
+  function pathBlock(r) {
+    const steps = E.buildPath(S, S.ctx, { steps: 10 });
+    if (!steps.length) return '';
+    const pl = E.playerSlotShare(S.heroId);
+    const spiritSouls = steps.filter((x) => x.slot === 'spirit').reduce((a, x) => a + x.price, 0) / Math.max(1, steps.reduce((a, x) => a + x.price, 0));
+    const warn = pl && pl.spirit > 0.55 && spiritSouls < 0.3
+      ? `<p class="banner" style="margin:6px 0">⚠ Les joueurs mettent ${fmt(pl.spirit * 100)} % de leurs âmes en spirit sur ce héros, l'outil beaucoup moins. Les sorts sont calculés de façon générique (dégâts directs seulement : pas les soins, contrôles ni effets spéciaux), donc le spirit est sous-estimé ici. Regarde aussi l'onglet « Joueurs ».</p>`
+      : '';
+    return `<div class="path">
+      <div class="section-title" style="margin-top:4px"><span class="t">Ordre d'achat conseillé</span><hr></div>
+      ${warn}
+      <ol class="steps">${steps.map((st) => {
+        const it = itemBy(st.cls);
+        return `<li class="step">
+          <div class="num">${st.n}</div>
+          ${itemIcon(it, 48)}
+          <div>
+            <div class="name">${esc(st.name)} <span class="tag">${fmt(st.price)}</span>
+              ${st.replaces.length ? `<small class="muted">améliore ${esc(st.replaces.map((x) => itemBy(x).name).join(', '))}</small>` : ''}
+              ${st.sell ? `<small class="down">revends ${esc(st.sellName)} (+${fmt(st.refund)})</small>` : ''}
+              <span class="badge ${st.status.code}" title="${esc(st.status.why)}">${STATUS_FR[st.status.code]}</span></div>
+            <div class="story">${(st.story.length ? st.story : ['effet non chiffré']).slice(0, 2).map((t) => `<div>• ${esc(t)}</div>`).join('')}</div>
+          </div>
+          <div class="score"><b class="${st.dDps > 0.001 ? 'up' : ''}">${st.dDps > 0.001 ? pct(st.dDps) : ''}</b><small>${st.dDps > 0.001 ? 'de dégâts' : ''}</small><small>${st.dEhp > 0.001 ? `survie ${pct(st.dEhp)}` : ''}</small><small>${fmt(st.cumul)} âmes au total</small></div>
+        </li>`;
+      }).join('')}</ol>
+      <p class="note">Calculé avec tes réglages (durée, distance, priorité). Chaque étape part de la précédente. Plus la partie avance, plus un emplacement vaut cher : l'ordre évite de remplir ton build de petits items. ${steps[0] && S.items.length === 0 ? '' : ''}Quand tu achètes, ajoute l'item à ton build : l'ordre se recalcule.</p>
+      <div class="quick"><button data-own="${esc(steps[0].cls)}">J'ai acheté ${esc(steps[0].name)}</button></div>
+    </div>`;
+  }
+
+  // Encadré « conseil » : quoi acheter et pourquoi, sans clic.
+  function verdict(now, later, r) {
+    const best = now[0] || later[0];
+    if (!best) return '';
+    const it = itemBy(best.cls);
+    const alt = (now[0] ? now : later).slice(1, 3);
+    const altTxt = alt.map((a) => {
+      const diff = [];
+      if (a.dDps > best.dDps + 0.005) diff.push(`plus de dégâts (${pct(a.dDps)})`);
+      if (a.dEhp > best.dEhp + 0.005) diff.push(`plus de survie (${pct(a.dEhp)})`);
+      if (a.price > best.price) diff.push(`plus cher (${fmt(a.price)})`);
+      if (a.price < best.price) diff.push(`moins cher (${fmt(a.price)})`);
+      return `<li><b>${esc(a.name)}</b> : ${diff.length ? diff.join(', ') : 'proche'}, mais moins rentable par âme.</li>`;
+    }).join('');
+    const when = now[0] ? `Avec tes ${fmt(S.souls)} âmes, achète` : `Rien d'achetable avec ${fmt(S.souls)} âmes. Dans ~${fmt(best.wait, 1)} min, achète`;
+    return `<div class="verdict">
+      ${itemIcon(it, 64)}
+      <div>
+        <div class="v-title">${when} <b>${esc(best.name)}</b> <span class="tag">${fmt(best.price)}</span></div>
+        <div class="v-gain">${best.dmgGain >= 0.5 ? `+${fmt(best.dmgGain)} dégâts en ${r.ctx.T} s (${pct(best.dDps)})` : ''}${best.dmgGain >= 0.5 && best.ehpGain >= 0.5 ? ' · ' : ''}${best.ehpGain >= 0.5 ? `+${fmt(best.ehpGain)} PV effectifs (${pct(best.dEhp)})` : ''}</div>
+        <div class="v-why"><b>Parce que :</b><ul>${(best.story.length ? best.story : ['effet non chiffré ici']).slice(0, 4).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
+        ${altTxt ? `<div class="v-alt"><b>Les autres options :</b><ul>${altTxt}</ul></div>` : ''}
+        ${best.status.code !== 'ok' ? `<p class="note" style="margin:4px 0 0">⚠ ${esc(best.status.why)}.</p>` : ''}
+        ${now[0] ? `<button class="btn small buy" data-buy="${esc(best.cls)}" style="margin-top:6px">Acheter (−${fmt(best.price)} âmes)</button>` : ''}
+      </div>
+    </div>`;
   }
 
   function whyBlock(x) {

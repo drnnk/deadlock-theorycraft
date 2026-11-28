@@ -282,3 +282,25 @@ dialog .paper { max-height: calc(100vh - 24px); overflow: auto; }
 .hcard.on { outline: 3px solid var(--weapon); }
 footer { text-align: center; font-size: 13px; color: #aab6cf; padding: 10px 16px 24px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* ------------------------------------------------------------------ conseil et raisons */
+.verdict { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; background: var(--label); color: var(--label-ink); border-radius: 6px; padding: 12px 14px; margin: 6px 0 12px; box-shadow: 0 3px 0 rgba(0, 0, 0, .3); }
+.verdict .v-title { font-size: 20px; line-height: 1.2; }
+.verdict .v-title b { font: 400 22px/1.1 var(--font-title); color: var(--weapon); }
+.verdict .tag { background: var(--paper); color: var(--ink); }
+.verdict .v-gain { font-weight: 700; color: #c9eab0; margin-top: 2px; }
+.verdict ul { margin: 2px 0 0; padding-left: 18px; }
+.verdict .v-why, .verdict .v-alt { margin-top: 6px; font-size: 16px; }
+.verdict .v-alt { color: #cfc3a4; font-size: 15px; }
+.verdict .note { color: #e8c98a; }
+.story { font-size: 14px; color: var(--ink); margin-top: 3px; line-height: 1.25; }
+@media (max-width: 600px) { .verdict { grid-template-columns: minmax(0, 1fr); } .verdict .icon { display: none; } }
+
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.step { display: grid; grid-template-columns: 34px 48px minmax(0, 1fr) auto; gap: 10px; align-items: center; background: rgba(255, 255, 255, .3); border: 1px solid var(--paper-edge); border-radius: 5px; padding: 6px 8px; }
+.step .num { font: 400 22px/1 var(--font-title); text-align: center; background: var(--label); color: var(--weapon); border-radius: 50%; width: 34px; height: 34px; display: grid; place-items: center; }
+.step .name { font-weight: 700; font-size: 17px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.step .score b { font-size: 18px; }
+.step .score small { display: block; }
+.path { margin-bottom: 8px; }
+@media (max-width: 600px) { .step { grid-template-columns: 30px 40px minmax(0, 1fr); } .step .score { grid-column: 3; text-align: left; } .step .icon { width: 40px !important; height: 40px !important; } .step .num { width: 30px; height: 30px; font-size: 18px; } }
