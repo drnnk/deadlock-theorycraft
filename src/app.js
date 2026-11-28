@@ -231,7 +231,7 @@
         </li>`;
       }).join('')}</ol>
       <p class="note">Calculé avec tes réglages (durée, distance, priorité). Chaque étape part de la précédente. Un item moins cher arrive plus tôt : à rentabilité égale, l'ordre le place avant. Plus la partie avance, plus un emplacement vaut cher : l'ordre évite de remplir ton build de petits items. Le farm et la tenue en lane ne sont pas encore comptés. ${steps[0] && S.items.length === 0 ? '' : ''}Quand tu achètes, ajoute l'item à ton build : l'ordre se recalcule.</p>
-      <div class="quick"><button data-own="${esc(steps[0].cls)}">J'ai acheté ${esc(steps[0].name)}</button></div>
+      <div class="quick"><button data-own="${esc(steps[0].cls)}">J'ai acheté ${esc(steps[0].name)}</button><button data-export="1">Recréer ce build en jeu</button></div>
     </div>`;
   }
 
@@ -487,6 +487,42 @@
     if (!d.open) d.showModal();
     if (ui.focusHero) { const i = $('#heroq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); ui.focusHero = false; }
   }
+  // Fiche pour recréer le build dans l'éditeur du jeu (pas d'import possible : on recopie à la main).
+  function openExport() {
+    const d = $('#dlg');
+    const hero = E.idx.heroById.get(S.heroId);
+    const style = S.style || 'auto';
+    const steps = E.buildPath(S, S.ctx, { steps: 16, style });
+    const owned = S.items.map((c) => itemBy(c)).filter(Boolean);
+    const phases = [
+      ['Début', (st) => st.cumul <= 4800],
+      ['Milieu', (st) => st.cumul > 4800 && st.cumul <= 16000],
+      ['Fin', (st) => st.cumul > 16000],
+    ];
+    const name = `${hero.name} · ${E.STYLES[style].label} · Theorycraft`;
+    const lines = [name, ''];
+    if (owned.length) lines.push('Déjà acheté : ' + owned.map((i) => i.name).join(', '), '');
+    const blocks = phases.map(([label, test]) => {
+      const list = steps.filter(test);
+      if (!list.length) return '';
+      lines.push(label + ' :');
+      list.forEach((st) => lines.push(`  ${st.n}. ${st.name} (${SLOT_FR[st.slot]}, ${st.cost})${st.sell ? ' : revendre ' + st.sellName : ''}`));
+      lines.push('');
+      return `<div class="card" style="margin-bottom:10px"><h3>${label}</h3><div class="cards">${list.map((st) => {
+        const it = itemBy(st.cls);
+        return `<div class="icard ${it.slot}" style="min-height:0"><span class="badge" style="background:var(--label);color:var(--label-ink)">${st.n}</span>${it.img ? `<img src="${esc(it.img)}" alt="">` : ''}<span class="nm">${esc(it.name)}</span><small>${SLOT_FR[it.slot]} · ${fmt(it.cost)}</small>${st.sell ? `<small class="down">revends ${esc(st.sellName)}</small>` : ''}</div>`;
+      }).join('')}</div></div>`;
+    }).join('');
+    ui.exportText = lines.join('\n');
+    d.innerHTML = `<div class="paper">
+      <div class="dlg-head"><div class="title-strip" style="font-size:20px">RECRÉER EN JEU<small>${esc(hero.name.toUpperCase())}</small></div>
+        <button class="btn" data-copy="1">Copier la liste</button><button class="btn" data-close="1">Fermer</button></div>
+      <p class="note">Deadlock ne permet pas d'importer un build. Dans le jeu : <b>Héros</b> → ${esc(hero.name)} → <b>Builds</b> → <b>Nouveau build</b>. Nomme-le <b>${esc(name)}</b>, crée trois catégories <b>Début</b>, <b>Milieu</b> et <b>Fin</b>, puis ajoute les items dans cet ordre. Les noms sont en anglais ; si ton jeu est en français, repère-toi aux icônes et aux couleurs (orange arme, vert vitalité, violet spirit).</p>
+      ${blocks}
+      <p class="note">Ordre calculé avec ton style « ${esc(E.STYLES[style].label)} » et tes réglages actuels.</p></div>`;
+    if (!d.open) d.showModal();
+  }
+
   let dlgKind = null;
   const refreshDialog = () => { if (dlgKind === 'shop') openShop(); else if (dlgKind === 'hero') openHeroes(); };
 
@@ -526,6 +562,12 @@
     if (d.ctx) { S.ctx[d.ctx] = d.val; profilesCache = null; render(); return; }
     if (d.resetCtx) { S.ctx = { ...E.DEFAULT_CTX }; profilesCache = null; render(); return; }
     if (d.style) { S.style = d.style; render(); return; }
+    if (d.export) { dlgKind = 'export'; openExport(); return; }
+    if (d.copy) {
+      const done = () => { t.textContent = 'Copié ✓'; setTimeout(() => { t.textContent = 'Copier la liste'; }, 1500); };
+      try { navigator.clipboard.writeText(ui.exportText).then(done, () => { prompt('Copie ce texte :', ui.exportText); }); } catch (e) { prompt('Copie ce texte :', ui.exportText); }
+      return;
+    }
     if (d.compare) { ui.compare = !ui.compare; render(); return; }
     if (d.minute) { S.minute = +d.minute; render(); return; }
     if (d.heronw) { S.heroNW = +d.heronw; render(); return; }

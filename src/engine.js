@@ -798,6 +798,8 @@
         const needSlot = replaces.length === 0;
         if (needSlot && free <= 0 && !sell) continue;
         const sold = needSlot && free <= 0 ? sell : null;
+        // revendre pour racheter moins cher ou au même prix ne sert à rien (on perd la moitié)
+        if (sold && it.cost <= (idx.itemByCls.get(sold)?.cost || 0)) continue;
         const nextItems = [...items.filter((x) => !replaces.includes(x) && x !== sold), it.cls];
         const nw = netWorth + price;
         const after = compute({ ...state, items: nextItems, netWorth: nw }, c);

@@ -94,3 +94,11 @@ test('ordre d\'achat : le premier achat est un item à 800 (tempo)', () => {
     assert.equal(path[0].price, 800, `${name} : ${path[0].name} à ${path[0].price}`);
   }
 });
+
+test('ordre d\'achat : on ne revend que pour acheter plus cher', () => {
+  const path = E.buildPath({ heroId: heroId('Haze'), items: [], souls: 0 }, {}, { steps: 20 });
+  for (const st of path.filter((x) => x.sell)) {
+    const sold = E.idx.itemByCls.get(st.sell);
+    assert.ok(st.cost > sold.cost, `${st.name} (${st.cost}) en revendant ${sold.name} (${sold.cost})`);
+  }
+});
