@@ -71,12 +71,14 @@ jobs:
 
       - name: Enregistrer les données
         id: commit
+        env:
+          VERSION: ${{ steps.data.outputs.version }}
         run: |
           if [ -n "$(git status --porcelain data/)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add data/
-            git commit -m "Données : version ${{ steps.data.outputs.version || 'stats joueurs' }}"
+            git commit -m "Données : ${VERSION:+version $VERSION}${VERSION:-statistiques des joueurs}"
             git push
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
@@ -98,11 +100,15 @@ jobs:
 
       - name: Annonce du nouveau patch
         if: steps.data.outputs.updated == 'true' && steps.tests.outcome == 'success'
+        env:
+          PATCH_TITLE: ${{ steps.data.outputs.patch_title }}
+          PATCH_LINK: ${{ steps.data.outputs.patch_link }}
+          VERSION: ${{ steps.data.outputs.version }}
         run: |
           gh label create patch --color 0E8A16 --force >/dev/null
           gh issue create --label patch \
-            --title "Nouveau patch intégré : ${{ steps.data.outputs.patch_title }}" \
-            --body "Les données du jeu (version ${{ steps.data.outputs.version }}) sont à jour et le site est republié. Notes officielles : ${{ steps.data.outputs.patch_link }}
+            --title "Nouveau patch intégré : ${PATCH_TITLE}" \
+            --body "Les données du jeu (version ${VERSION}) sont à jour et le site est republié. Notes officielles : ${PATCH_LINK}
 
           Pense à vérifier l'onglet « À vérifier » : si Valve a changé le fonctionnement d'un effet, la formule codée à la main peut être à revoir."
-          for n in $(gh issue list --label alerte-donnees --state open --json number -q '.[].number'); do gh issue close "$n" -c "Résolu par la mise à jour de la version ${{ steps.data.outputs.version }}."; done
+          for n in $(gh issue list --label alerte-donnees --state open --json number -q '.[].number'); do gh issue close "$n" -c "Résolu par la mise à jour de la version ${VERSION}."; done

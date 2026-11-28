@@ -8,7 +8,7 @@ courtes, concrètes, en français. Jamais de tiret cadratin.
 - `scripts/update-data.mjs` : télécharge `api.deadlock-api.com/v1/assets/{items,heroes,steam-info}` et
   `/v2/patches`, réduit tout dans `data/game.json`. Refuse d'écraser les données si elles sont suspectes.
   L'ancien hôte `assets.deadlock-api.com` ne répond plus (502).
-- `scripts/update-popular.mjs` : statistiques d'achat par héros et minute (`/v1/analytics/item-stats`,
+- `scripts/update-popular.mjs` : statistiques d'achat par héros et minute dans `data/popular.json` (`/v1/analytics/item-stats`,
   7 jours, `bucket=hero`). Non critique.
 - `src/engine.js` : moteur (UMD, sans dépendance). Stats innées = propriétés `sec: 'innate'` additionnées
   automatiquement ; effets passifs codés à la main dans `PROCS` (clé = `class_name` de l'item).

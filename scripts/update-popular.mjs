@@ -5,7 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = join(ROOT, 'data', 'game.json');
+const GAME = join(ROOT, 'data', 'game.json');
+const OUT = join(ROOT, 'data', 'popular.json');
 const API = 'https://api.deadlock-api.com';
 const WINDOWS = [[0, 150], [150, 420], [420, 720], [720, 1200], [1200, 1800], [1800, 3600]];
 const TOP = 12;
@@ -23,7 +24,7 @@ async function get(path) {
   }
 }
 
-const game = JSON.parse(readFileSync(OUT, 'utf8'));
+const game = JSON.parse(readFileSync(GAME, 'utf8'));
 const itemIds = new Set(game.items.map((i) => i.id));
 const from = Math.floor(Date.now() / 1000) - 7 * 86400;
 const windows = [];
@@ -45,8 +46,7 @@ try {
     }
     windows.push({ from: a, to: b, heroes });
   }
-  game.popular = { fetched_at: new Date().toISOString(), days: 7, windows };
-  writeFileSync(OUT, JSON.stringify(game));
+  writeFileSync(OUT, JSON.stringify({ fetched_at: new Date().toISOString(), days: 7, windows }));
   console.log(`Statistiques joueurs mises à jour (${windows.length} tranches).`);
 } catch (e) {
   console.error('Statistiques joueurs non mises à jour : ' + (e?.message || e));

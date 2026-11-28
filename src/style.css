@@ -214,6 +214,7 @@ details.adv summary { cursor: pointer; font-weight: 700; }
 .score small { font-size: 12px; color: var(--ink-soft); }
 .badge { font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 3px; text-transform: uppercase; letter-spacing: .05em; }
 .badge.ok { background: #cfe5c2; color: #24501a; }
+.badge.estime { background: #e6dcb6; color: #5f5310; }
 .badge.util { background: #e2dccd; color: #5a4d36; }
 .badge.partiel { background: #f4deb0; color: #7a4d0c; }
 .badge.non { background: #f3c7bf; color: #7d2319; }

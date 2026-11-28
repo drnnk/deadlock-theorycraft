@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
-const data = read('data/game.json').replace(/</g, '\\u003c');
+const game = JSON.parse(read('data/game.json'));
+try { game.popular = JSON.parse(read('data/popular.json')); } catch { game.popular = null; }
+const data = JSON.stringify(game).replace(/</g, '\\u003c');
 const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 const html = read('src/index.html')
   .replace('/*STYLE*/', () => read('src/style.css'))

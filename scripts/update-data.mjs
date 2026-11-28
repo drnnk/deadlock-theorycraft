@@ -60,10 +60,12 @@ function slimProps(props) {
 const stripHtml = (s) => (s || '').replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 
 function passiveText(item) {
-  return (item.tooltip_sections || [])
+  const desc = typeof item.description === 'object' && item.description ? item.description.desc : null;
+  const fromDesc = desc ? [{ type: 'desc', text: stripHtml(desc) }] : [];
+  return fromDesc.concat((item.tooltip_sections || [])
     .filter((s) => s.section_type === 'passive' || s.section_type === 'active')
     .map((s) => ({ type: s.section_type, text: stripHtml((s.section_attributes || []).map((a) => a.loc_string || '').join(' ')) }))
-    .filter((s) => s.text);
+    .filter((s) => s.text));
 }
 
 function slimWeapon(w) {
@@ -160,7 +162,6 @@ async function main() {
     costBonuses: playable[0].cost_bonuses,
     heroes: outHeroes.sort((a, b) => a.name.localeCompare(b.name)),
     items: outItems.sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name)),
-    popular: old?.popular || null,
   };
 
   // Garde-fous : on refuse d'écraser de bonnes données par des données suspectes.

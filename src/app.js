@@ -11,7 +11,7 @@
   const pct = (x, d = 0) => `${x >= 0 ? '+' : ''}${fmt(x * 100, d)} %`;
   const itemBy = (cls) => E.idx.itemByCls.get(cls);
   const SLOT_FR = { weapon: 'Arme', vitality: 'Vitalité', spirit: 'Spirit' };
-  const STATUS_FR = { ok: 'calculé', util: 'utilitaire', partiel: 'partiel', non: 'non codé' };
+  const STATUS_FR = { ok: 'calculé', estime: 'estimé', util: 'utilitaire', partiel: 'partiel', non: 'non codé' };
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } },
@@ -116,6 +116,7 @@
             ${field('hpAbove65', 'Temps passé au-dessus de 65 % de vie (%)', 100)}
             ${field('hpBelow50', 'Temps passé sous 50 % de vie (%)', 100)}
             ${field('enemyAbove50', 'Temps où la cible est au-dessus de 50 % (%)', 100)}
+            ${field('abilityHit', 'Sorts qui touchent (%)', 100)}
             ${field('incomingBullet', 'Part des dégâts reçus en balles (%)', 100)}
             ${field('soulsPerMin', 'Âmes gagnées par minute', 1)}
             ${field('maxSlots', 'Emplacements d\'items', 1)}
@@ -203,7 +204,7 @@
       <ul>${reasons.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
       ${proc && proc.note ? `<p class="note" style="margin:6px 0 0">Effet : ${esc(proc.note)}</p>` : ''}
       ${x.status.code !== 'ok' ? `<p class="note" style="margin:4px 0 0">⚠ ${esc(x.status.why)}.</p>` : ''}
-      ${(it.text || []).map((t) => `<p class="note" style="margin:4px 0 0"><b>${t.type === 'active' ? 'Actif' : 'Passif'} (jeu) :</b> ${esc(t.text)}</p>`).join('')}
+      ${(it.text || []).map((t) => `<p class="note" style="margin:4px 0 0"><b>${t.type === 'active' ? 'Actif' : t.type === 'desc' ? 'Description' : 'Passif'} (jeu) :</b> ${esc(t.text)}</p>`).join('')}
       <div class="acts">
         <button class="btn small buy" data-buy="${esc(x.cls)}">Acheter (−${fmt(x.price)} âmes)</button>
         <button class="btn small ghost" data-own="${esc(x.cls)}">Je l'ai déjà</button>
@@ -243,7 +244,7 @@
       </div>`;
     }).join('');
     return `<div class="board-head"><div class="title-strip">SORTS<small>DÉGÂTS PAR SORT ET POURQUOI</small></div>${headSummary(r)}</div>
-      <p class="note">Modèle générique : dégâts de base + bonus × puissance spirituelle, temps de recharge, charges, durée. Les sorts aux règles spéciales (zones, cumuls, % de PV) peuvent être sous-estimés : à vérifier en sandbox.</p>
+      <p class="note">Hypothèse : chaque sort est relancé dès qu'il est prêt et touche ${fmt(S.ctx.abilityHit * 100)} % du temps (réglable). Modèle générique : dégâts de base + bonus × puissance spirituelle, temps de recharge, charges, durée. Les sorts aux règles spéciales (zones, cumuls, % de PV) peuvent être sous-estimés : à vérifier en sandbox.</p>
       <div class="grid2">${cards}</div>`;
   }
 
@@ -321,10 +322,10 @@
     const rows = profilesCache.rows.slice().sort((a, b) => a.name.localeCompare(b.name));
     return `<div class="board-head"><div class="title-strip">PROFILS DES HÉROS<small>SANS ITEM · TEAMFIGHT 12 S</small></div></div>
       <div class="group"><div class="lbl">Moment de la partie</div><div class="chips">${[5000, 15000, 30000, 45000].map((v) => `<button class="chip ${nw === v ? 'on' : ''}" data-heronw="${v}">${fmt(v)} âmes</button>`).join('')}</div></div>
-      <p class="note"><b>Style</b> : compare le gain de +40 spirit à celui de +30 % de dégâts d'arme (modèle générique des sorts). <b>Solidité</b> : PV du héros comparés aux autres et part de vitalité achetée par les joueurs. <b>Joueurs</b> : où les joueurs mettent réellement leurs âmes (A/V/S = arme/vitalité/spirit).</p>
-      <div class="scroll"><table class="t"><thead><tr><th>Héros</th><th>Rôle</th><th>Style</th><th class="n">PV</th><th class="n">DPS arme</th><th class="n">Sorts / lancer</th><th class="n">+40 spirit</th><th class="n">+30 % arme</th><th>Joueurs A/V/S</th></tr></thead><tbody>
+      <p class="note"><b>Style</b> : d'après où les joueurs mettent leurs âmes (arme ou spirit). <b>Modèle</b> : compare le gain de +40 spirit à celui de +30 % de dégâts d'arme (modèle générique des sorts, peut se tromper sur les kits spéciaux). <b>Solidité</b> : PV du héros comparés aux autres et part de vitalité achetée par les joueurs. <b>Joueurs</b> : où les joueurs mettent réellement leurs âmes (A/V/S = arme/vitalité/spirit).</p>
+      <div class="scroll"><table class="t"><thead><tr><th>Héros</th><th>Rôle</th><th>Style</th><th>Modèle</th><th class="n">PV</th><th class="n">DPS arme</th><th class="n">Sorts / lancer</th><th class="n">+40 spirit</th><th class="n">+30 % arme</th><th>Joueurs A/V/S</th></tr></thead><tbody>
       ${rows.map((h) => `<tr><td><button class="btn small ghost" data-hero="${h.id}" style="border:0;padding:0"><span class="mini">${h.img ? `<img src="${esc(h.img)}" alt="">` : ''}${esc(h.name)}</span></button></td>
-        <td>${esc(h.role)}</td><td>${esc(h.style)}</td><td class="n">${fmt(h.hp)}</td><td class="n">${fmt(h.weaponDps, 1)}</td><td class="n">${fmt(h.abilityBurst)}</td>
+        <td>${esc(h.role)}</td><td>${esc(h.style)}</td><td>${esc(h.modelStyle)}</td><td class="n">${fmt(h.hp)}</td><td class="n">${fmt(h.weaponDps, 1)}</td><td class="n">${fmt(h.abilityBurst)}</td>
         <td class="n">${pct(h.spiritGain)}</td><td class="n">${pct(h.weaponGain)}</td>
         <td>${h.players ? `${fmt(h.players.weapon * 100)}/${fmt(h.players.vitality * 100)}/${fmt(h.players.spirit * 100)}` : '—'}</td></tr>`).join('')}
       </tbody></table></div>`;
@@ -340,13 +341,14 @@
     ['Toxic Bullets', 'Compter les balles avant le déclenchement et les dégâts du poison sur une cible aux PV connus.'],
     ['Tesla Bullets', 'Dégâts d\'un éclair sur la cible, avec 0 et 50 spirit.'],
     ['Investissement vitalité', 'Acheter Extra Health (800) : noter les PV avant/après. Le modèle suppose +210 PV et +9 % de PV de base.'],
+    ['Taux de déclenchement des accumulations', 'Toxic Bullets avec Haze : compter les balles qui touchent avant le poison. Le modèle suppose 100 ÷ 1,28 ≈ 78 balles.'],
     ['Puissance spirituelle par niveau', 'Noter la puissance spirituelle affichée sans item au niveau 10. Le modèle suppose +0,5 par niveau.'],
   ];
   function viewCheck() {
     const cov = E.coverage();
     const items = G.items.filter((i) => !i.legendary).map((i) => ({ i, st: E.itemStatus(i) })).filter((x) => x.st.code !== 'ok');
     return `<div class="board-head"><div class="title-strip">À VÉRIFIER<small>SANDBOX DU JEU</small></div></div>
-      <p class="note">Items achetables : ${cov.total}. Effets calculés : ${cov.ok}. Utilitaires (pas de dégâts ni de survie) : ${cov.util}. Partiels : ${cov.partiel}. Non codés : ${cov.non}. Les items légendaires (9999) sont exclus.</p>
+      <p class="note">Items achetables : ${cov.total}. Effets calculés : ${cov.ok}. Estimés (hypothèses à vérifier) : ${cov.estime}. Utilitaires (pas de dégâts ni de survie) : ${cov.util}. Partiels : ${cov.partiel}. Non codés : ${cov.non}. Les items légendaires (9999) sont exclus.</p>
       <div class="card"><h3>Mesures à faire en sandbox</h3><ol>${CHECKS.map(([t, d]) => `<li><b>${esc(t)}</b> : ${esc(d)}</li>`).join('')}</ol>
       <p class="note">Envoie les chiffres relevés : ils deviennent des tests automatiques.</p></div>
       <div class="card" style="margin-top:12px"><h3>Items partiels ou utilitaires</h3>
