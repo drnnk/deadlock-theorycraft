@@ -159,7 +159,7 @@
     upgrade_tech_range: { util: true, note: 'Portée et rayon des sorts (non chiffré en dégâts).', mods: () => {} },
     upgrade_magic_tempo: { note: 'Imprégnation : réduction de temps de recharge sur le sort choisi.', imbue: 'cdr', mods: () => {} },
     upgrade_arcane_extension: { note: 'Imprégnation : durée augmentée sur le sort choisi.', imbue: 'duration', mods: () => {} },
-    upgrade_magic_reach: { util: true, note: 'Imprégnation : portée (non chiffrée en dégâts).', mods: () => {} },
+    upgrade_magic_reach: { est: true, note: 'Imprégnation : +20 % de portée et de rayon sur le sort choisi : il touche plus souvent (zone plus grande).', imbue: 'range', mods: () => {} },
     // --- tirs à la tête
     upgrade_headshot_booster: { est: true, note: 'Le prochain tir à la tête inflige des dégâts en plus (recharge 9 s).', extra: (s, c, f, i) => ({ bullet: procCount(c.T, P(i, 'AbilityCooldown'), f.headshotsPerSec) * P(i, 'HeadShotBonusDamage') * f.bulletMult }) },
     upgrade_headhunter: { est: true, note: 'Le prochain tir à la tête : dégâts en plus et soin (recharge 8 s).', extra: (s, c, f, i) => { const n = procCount(c.T, P(i, 'AbilityCooldown'), f.headshotsPerSec); return { bullet: n * P(i, 'HeadShotBonusDamage') * f.bulletMult, heal: n * P(i, 'HealPercentPerHeadshot') / 100 * f.myMaxHp }; } },
@@ -482,8 +482,10 @@
       const sd = Object.entries(props).find(([k, p]) => /Slow(Duration|Time)$|SlowDuration/.test(k) && !/Self|Linger|Spin/.test(k) && p.v > 0);
       slowTime = (sd ? sd[1].v : props.DebuffDuration && props.DebuffDuration.v > 0 ? props.DebuffDuration.v : dur > 0 ? Math.min(dur, 4) : 1.5) * durMult;
     }
-    const perCastSpirit = acc.spirit.instant + acc.spirit.dot;
-    const perCastBullet = acc.bullet.instant + acc.bullet.dot;
+    // sorts qui explosent plusieurs fois (ex. grenade de Rat King : 3 détonations)
+    const hitsPerCast = props.Detonations && props.Detonations.v > 1 ? props.Detonations.v : 1;
+    const perCastSpirit = (acc.spirit.instant * hitsPerCast) + acc.spirit.dot;
+    const perCastBullet = (acc.bullet.instant * hitsPerCast) + acc.bullet.dot;
     const perCast = perCastSpirit + perCastBullet;
     let cd = props.AbilityCooldown ? props.AbilityCooldown.v : 0;
     const cdr = stackMul([...s.cdrList, ...(isUlt ? s.ultCdrList : []), ...(imbue && imbue.cdr ? [imbue.cdr] : [])]);
@@ -626,8 +628,21 @@
       if (proc.imbue === 'cdr') imbueEffects.cdr = stackMul([imbueEffects.cdr || 0, P(it, 'CooldownReduction') / 100]);
       if (proc.imbue === 'duration') imbueEffects.duration = (imbueEffects.duration || 0) + P(it, 'BonusAbilityDurationPercent') / 100;
       if (proc.imbue === 'spirit') imbueEffects.spirit = (imbueEffects.spirit || 0) + P(it, 'ImbuedTechPower');
+      if (proc.imbue === 'range') imbueEffects.range = (imbueEffects.range || 0) + (P(it, 'TechRadiusMultiplier') || P(it, 'TechRangeMultiplier')) / 100;
     }
-    const abilities = hero.abilities.map((ab, k) => abilityDamage(ab, tiers[k] ?? 0, s, c, imbueTarget === k ? imbueEffects : null));
+    // Sort imprégné : celui que tu as choisi, sinon automatiquement celui qui fait le plus de dégâts.
+    let imbueIdx = imbueTarget;
+    if (imbueIdx === null && Object.keys(imbueEffects).length) {
+      const plain = hero.abilities.map((ab, k) => abilityDamage(ab, tiers[k] ?? 0, s, c, null));
+      imbueIdx = plain.reduce((bi, a, k) => (a.raw > plain[bi].raw ? k : bi), 0);
+    }
+    const abilities = hero.abilities.map((ab, k) => abilityDamage(ab, tiers[k] ?? 0, s, c, imbueIdx === k ? imbueEffects : null));
+    // Chance de toucher par sort : un rayon plus grand (imprégnation de portée) réduit les ratés : ratés ÷ (1 + rayon)².
+    for (const [k, a] of abilities.entries()) {
+      a.hit = c.abilityHit;
+      if (k === imbueIdx && imbueEffects.range) a.hit = 1 - (1 - c.abilityHit) / Math.pow(1 + imbueEffects.range, 2);
+      a.imbued = k === imbueIdx && Object.keys(imbueEffects).length > 0;
+    }
     // --- contrôles (sorts + items) : la cible immobilisée ne riposte pas et se fait toucher plus facilement
     const ccHard = Math.min(c.T * 0.6, abilities.reduce((a, x) => a + x.casts * x.cc.hard, 0) * c.abilityHit + (s.ccHard || 0));
     const ccSleep = Math.min(c.T * 0.6, abilities.reduce((a, x) => a + x.casts * x.cc.sleep, 0) * c.abilityHit);
@@ -673,8 +688,8 @@
 
     const spiritRaw = abilities.reduce((a, x) => a + x.rawSpirit, 0);
     const abilityBulletRaw = abilities.reduce((a, x) => a + x.rawBullet, 0);
-    const abilitySpiritDmg = spiritRaw * spiritMult * c.abilityHit;
-    const abilityBulletDmg = abilityBulletRaw * bulletMult * c.abilityHit;
+    const abilitySpiritDmg = abilities.reduce((a, x) => a + x.rawSpirit * x.hit, 0) * spiritMult;
+    const abilityBulletDmg = abilities.reduce((a, x) => a + x.rawBullet * x.hit, 0) * bulletMult;
     const abilityDmg = abilitySpiritDmg + abilityBulletDmg;
     const abilityBarrier = abilities.reduce((a, x) => a + x.barrierTotal, 0);
     const totalCasts = abilities.reduce((a, x) => a + x.casts, 0);
@@ -816,14 +831,15 @@
     // sorts
     after.abilities.forEach((a, k) => {
       const b = before.abilities[k];
-      const d = (a.raw - b.raw) * after.ctx.abilityHit * (1 - after.target.spiritRes + after.stats.spiritShred);
-      if (Math.abs(a.raw - b.raw) < 1) return;
+      const d = (a.raw * a.hit - b.raw * b.hit) * (1 - after.target.spiritRes + after.stats.spiritShred);
+      if (Math.abs(a.raw - b.raw) < 1 && Math.abs(a.hit - b.hit) < 0.005) return;
       const why = [];
       const byWeapon = a.lines.some((l) => l.statL && l.statL.includes('arme'));
       if (byWeapon && Math.abs(sa.weaponPct - sb.weaponPct) > 1e-6) why.push(`monte avec les dégâts d'arme (${fmtPct(sb.weaponPct)} → ${fmtPct(sa.weaponPct)})`);
       else if (Math.abs(a.spirit - b.spirit) > 0.05) why.push(`spirit ${n0(b.spirit)} → ${n0(a.spirit)}`);
       if (Math.abs(a.perCast - b.perCast) > 0.5) why.push(`${n0(b.perCast)} → ${n0(a.perCast)} par lancer`);
       if (a.casts !== b.casts) why.push(`${b.casts} → ${a.casts} lancers (recharge ${b.cdEff.toFixed(1)} → ${a.cdEff.toFixed(1)} s)`);
+      if (a.hit - b.hit > 0.005) why.push(`touche ${Math.round(b.hit * 100)} → ${Math.round(a.hit * 100)} % du temps (zone plus grande)`);
       out.push({ weight: Math.abs(d), text: `${a.name} ${d >= 0 ? '+' : ''}${n0(d)} dégâts : ${why.join(', ')}` });
     });
     // effets d'items
