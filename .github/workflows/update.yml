@@ -42,7 +42,7 @@ jobs:
 
       - name: Statistiques des joueurs (après un patch, sinon une fois par jour)
         run: |
-          if [ "${{ steps.data.outputs.updated }}" = "true" ] || [ "${{ github.event_name }}" != "schedule" ] || [ "$(date -u +%H)" = "04" ]; then
+          if [ "${{ steps.data.outputs.updated }}" = "true" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$(date -u +%H)" = "04" ]; then
             node scripts/update-popular.mjs
           else
             echo "Pas de mise à jour des statistiques à cette heure."

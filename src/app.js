@@ -204,7 +204,7 @@
       <ul>${reasons.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
       ${proc && proc.note ? `<p class="note" style="margin:6px 0 0">Effet : ${esc(proc.note)}</p>` : ''}
       ${x.status.code !== 'ok' ? `<p class="note" style="margin:4px 0 0">⚠ ${esc(x.status.why)}.</p>` : ''}
-      ${(it.text || []).map((t) => `<p class="note" style="margin:4px 0 0"><b>${t.type === 'active' ? 'Actif' : t.type === 'desc' ? 'Description' : 'Passif'} (jeu) :</b> ${esc(t.text)}</p>`).join('')}
+      ${(it.text || []).filter((t, k, a) => a.findIndex((u) => u.text === t.text) === k).map((t) => `<p class="note" style="margin:4px 0 0"><b>${t.type === 'active' ? 'Actif' : t.type === 'desc' ? 'Description' : 'Passif'} (jeu) :</b> ${esc(t.text)}</p>`).join('')}
       <div class="acts">
         <button class="btn small buy" data-buy="${esc(x.cls)}">Acheter (−${fmt(x.price)} âmes)</button>
         <button class="btn small ghost" data-own="${esc(x.cls)}">Je l'ai déjà</button>
