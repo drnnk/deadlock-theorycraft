@@ -352,3 +352,21 @@ footer { text-align: center; font-size: 13px; color: #aab6cf; padding: 10px 16px
 .spell h4 { font: 400 15px/1.2 var(--font-title); margin: 4px 0 6px; }
 .ab-open { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; width: 100%; }
 .ab-open:hover img { outline: 2px solid var(--weapon); }
+
+.row.ins { grid-template-columns: 48px minmax(0, 1fr) auto; cursor: pointer; }
+.row.ins .score small { display: block; }
+.row.ins .why { margin-left: 0; }
+.vb { font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 3px; text-transform: uppercase; letter-spacing: .04em; }
+.v-pepite { background: #2f6b23; color: #fff; }
+.v-sur { background: #cfe5c2; color: #24501a; }
+.v-papier { background: #e6dcb6; color: #5f5310; }
+.v-joueurs { background: #dcd3f0; color: #4b2f7a; }
+.v-bon { background: #e3eedb; color: #35602a; }
+.v-piege { background: #a4372b; color: #fff; }
+.v-neutre { background: #e2dccd; color: #5a4d36; }
+.v-faible { background: #f3c7bf; color: #7d2319; }
+
+.itembtn { width: 100%; background: none; border: 0; border-bottom: 1px dotted var(--paper-edge); color: var(--ink); text-align: left; cursor: pointer; font: inherit; padding: 3px 2px; }
+.itembtn:hover { background: rgba(0, 0, 0, .05); }
+dialog h4 { font: 400 16px/1.2 var(--font-title); margin: 12px 0 4px; }
+dialog ul { margin: 0; padding-left: 20px; }

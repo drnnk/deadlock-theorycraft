@@ -930,6 +930,63 @@
     return out;
   }
 
+  // Résumé lisible des stats d'un item (stats permanentes).
+  const STAT_FR = {
+    HEALTH_MAX: (v) => `+${v} PV`, BASE_HEALTH_PERCENT: (v) => `+${v} % de PV de base`, WEAPON_DAMAGE_INCREASE: (v) => `+${v} % dégâts d'arme`,
+    FIRE_RATE: (v) => `+${v} % cadence de tir`, AMMO_CLIP_SIZE_PERCENT: (v) => `+${v} % de balles par chargeur`, TECH_POWER: (v) => `+${v} spirit`,
+    TECH_POWER_PERCENT: (v) => `+${v} % de spirit`, TECH_RESIST: (v) => `+${v} % résistance spirit`, BULLET_ARMOR_DAMAGE_RESIST: (v) => `+${v} % résistance balles`,
+    HEALTH_REGEN_PER_SECOND: (v) => `+${v} PV/s de régénération`, BULLET_LIFESTEAL: (v) => `+${v} % vol de vie (balles)`, TECH_LIFESTEAL: (v) => `+${v} % vol de vie (spirit)`,
+    COOLDOWN_REDUCTION_PERCENTAGE: (v) => `−${v} % de temps de recharge`, BONUS_ABILITY_DURATION_PERCENTAGE: (v) => `+${v} % de durée des sorts`,
+    BONUS_ABILITY_CHARGES: (v) => `+${v} charge aux sorts à charges`, MELEE_DAMAGE_INCREASE: (v) => `+${v} % dégâts de mêlée`, BARRIER_HEALTH: (v) => `barrière de ${v}`,
+  };
+  function itemSummary(item) {
+    const out = [];
+    for (const p of Object.values(item.props)) if (p.sec === 'innate' && p.t && STAT_FR[p.t] && p.v) out.push(STAT_FR[p.t](String(p.v).replace('.', ',')));
+    return out.concat(offScore(item).filter((x) => !/non compté/.test(x)));
+  }
+
+  // Avis sur les items : on croise ce que font les joueurs (achats, victoires) et ce que dit le calcul.
+  function playerInsights(stateIn, ctxIn, minute = null) {
+    const spent = (stateIn.items || []).reduce((a, cls) => a + (idx.itemByCls.get(cls)?.cost || 0), 0);
+    const c0 = resolveCtx(ctxIn, stateIn.heroId);
+    const nw = minute === null ? Math.max(spent + 800, (stateIn.souls || 0) + spent) : Math.max(spent + 800, minute * c0.soulsPerMin);
+    const rk = rank({ ...stateIn, netWorth: nw, souls: Infinity }, ctxIn);
+    const modelPos = new Map(rk.list.map((x, k) => [x.cls, { pos: k + 1, x }]));
+    const wr = itemWinRates(stateIn.heroId, minute);
+    if (!wr.rows.length) return { rows: [], base: null };
+    const totalN = wr.rows.reduce((a, r) => a + r.n, 0);
+    const shares = wr.rows.map((r) => r.n / totalN).sort((a, b) => b - a);
+    const topShare = shares[Math.min(4, shares.length - 1)] || 0; // 5e item le plus acheté
+    const medShare = shares[Math.floor(shares.length / 2)] || 0;
+    const nModel = rk.list.length;
+    const rows = wr.rows.filter((r) => r.n >= 500).map((r) => {
+      const it = r.item;
+      const share = r.n / totalN;
+      const m = modelPos.get(it.cls);
+      const pos = m ? m.pos : null;
+      const owned = (stateIn.items || []).includes(it.cls);
+      const dpts = r.delta * 100;
+      const good = r.reliable && dpts >= 1.5, bad = r.reliable && dpts <= -1.5;
+      const popular = share >= topShare, rare = share <= medShare;
+      const modelLikes = pos !== null && pos <= Math.max(10, nModel * 0.12), modelHates = pos !== null && pos >= nModel * 0.6;
+      let v;
+      if (good && rare) v = { code: 'pepite', label: 'Pépite', text: `Peu acheté, mais les joueurs qui le prennent gagnent plus (+${dpts.toFixed(1).replace('.', ',')} pts).${modelLikes ? ' Le calcul l\'aime aussi : vraie piste à tester.' : ' Le calcul ne le met pas en avant : son intérêt vient peut-être de ce qu\'il ne chiffre pas.'}` };
+      else if (bad && popular) v = { code: 'piege', label: 'Piège ?', text: `Très acheté, mais les joueurs qui le prennent gagnent moins (${dpts.toFixed(1).replace('.', ',')} pts). Peut-être acheté par réflexe, ou quand la partie va déjà mal.` };
+      else if (good && popular) v = { code: 'sur', label: 'Valeur sûre', text: `Très acheté et gagnant (+${dpts.toFixed(1).replace('.', ',')} pts) : les joueurs ont raison.` };
+      else if (modelLikes && !popular && !bad) v = { code: 'papier', label: 'Bon sur le papier', text: `Le calcul le classe ${pos}e sur ${nModel}, mais les joueurs l'achètent peu. À essayer : soit c'est une ouverture, soit il a un défaut que le calcul ne voit pas.` };
+      else if (popular && modelHates) v = { code: 'joueurs', label: 'Les joueurs l\'aiment', text: `Très acheté alors que le calcul le classe loin (${pos}e). Sa force est sûrement ailleurs : farm, lane, déplacement, effet actif.` };
+      else if (bad) v = { code: 'faible', label: 'Plutôt faible', text: `Les joueurs qui le prennent gagnent moins (${dpts.toFixed(1).replace('.', ',')} pts).` };
+      else if (good) v = { code: 'bon', label: 'Plutôt bon', text: `Les joueurs qui le prennent gagnent plus (+${dpts.toFixed(1).replace('.', ',')} pts).` };
+      else v = { code: 'neutre', label: 'Neutre', text: 'Rien de marquant côté victoires.' };
+      return {
+        item: it, n: r.n, share, wr: r.wr, delta: r.delta, reliable: r.reliable, sold: r.sold, pos, nModel, owned,
+        dDps: m ? m.x.dDps : 0, dEhp: m ? m.x.dEhp : 0, story: m ? m.x.story : [], price: m ? m.x.price : it.cost,
+        summary: itemSummary(it), status: itemStatus(it), verdict: v,
+      };
+    });
+    return { rows, base: wr.base, nw };
+  }
+
   // Atelier « item par item » : pour la prochaine étape, quelques options contrastées, avec pour chacune
   // ce qu'elle apporte, ses points faibles, et la comparaison avec le meilleur rapport.
   function stepOptions(stateIn, ctxIn, opts = {}) {
@@ -1189,7 +1246,7 @@
 
   const api = {
     buildCode,
-    heroProfiles, popularFor, playerSlotShare, itemWinRates, buildPath, stepOptions, compareStyles, STYLES, autoDamageType,
+    heroProfiles, popularFor, playerSlotShare, itemWinRates, playerInsights, itemSummary, buildPath, stepOptions, compareStyles, STYLES, autoDamageType,
     init, compute, stageFor, rank, sellOptions, coverage, itemStatus, priceFor, weaponCore, investBonus, heroLevel, targetFor,
     PRESETS, DISTANCES, TARGETS, AUTO_FIGHT, autoDists, ARCHETYPES, autoArchetype, DEFAULT_CTX, PROCS, UNITS_PER_M, RELOAD_EXTRA,
     get data() { return G; }, idx,
