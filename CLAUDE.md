@@ -26,6 +26,8 @@ courtes, concrètes, en français. Jamais de tiret cadratin.
 - Hypothèses non vérifiées en jeu : onglet « À vérifier » (`CHECKS` dans `src/app.js`). Quand
   l'utilisateur envoie une mesure du sandbox, en faire un test dans `test/engine.test.mjs`.
 
+- Deux réglages distincts : profil de combat (ARCHETYPES : durée, distance, priorité, part de vitalité) = comment on joue ; type de dégâts (STYLES : ad / ap / hybride, auto d'après les joueurs) = quels arbres d'items.
+
 ## Prochaines étapes
 
 1. Sorts : soins et contrôles comptés de façon générique (ccHard, ccSleep, ralentis, silence ; soins par lancer, régén, % des dégâts). Reste : effets spéciaux (zones, cumuls, invocations). Modèles spécifiques des héros dont le kit passe par l'arme (Haze : Fixation, Bullet Dance…).

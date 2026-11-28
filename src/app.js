@@ -224,7 +224,8 @@
 
   // Ordre d'achat : item 1, puis 2, puis 3…
   function pathBlock(r) {
-    const style = S.style || 'auto';
+    const style = ['ad', 'ap', 'hybride'].includes(S.style) ? S.style : 'auto';
+    const autoDmg = E.autoDamageType(S.heroId);
     const steps = E.buildPath(S, S.ctx, { steps: 10, style });
     if (!steps.length) return '';
     const pl = E.playerSlotShare(S.heroId);
@@ -234,9 +235,10 @@
       : '';
     return `<div class="path">
       <div class="section-title" style="margin-top:4px"><span class="t">Ordre d'achat conseillé</span><hr></div>
-      <div class="group" style="margin:0 0 8px"><div class="lbl">Style de build</div><div class="chips">${Object.entries(E.STYLES).map(([k, v]) => `<button class="chip ${style === k ? 'on' : ''}" data-style="${k}">${v.label}</button>`).join('')}<button class="chip" data-compare="1">Comparer les styles</button></div></div>
+      <div class="group" style="margin:0 0 8px"><div class="lbl">Dégâts du build</div><div class="chips"><button class="chip ${style === 'auto' ? 'on' : ''}" data-style="auto">Auto : ${esc(E.STYLES[autoDmg].label)}</button>${Object.entries(E.STYLES).map(([k, v]) => `<button class="chip ${style === k ? 'on' : ''}" data-style="${k}">${v.label}</button>`).join('')}<button class="chip" data-compare="1">Comparer</button></div>
+        <p class="note" style="margin:4px 0 0">Ton profil (${esc(E.ARCHETYPES[r.ctx.archetype] ? E.ARCHETYPES[r.ctx.archetype].label : '')}) décide combien de survie prendre ; ici tu choisis seulement le type de dégâts. Auto = ce que les joueurs font sur ${esc(E.idx.heroById.get(S.heroId).name)}.</p></div>
       ${ui.compare ? compareBlock() : ''}
-      ${style === 'auto' ? warn : ''}
+      ${style === 'auto' || style === 'ad' ? warn : ''}
       <ol class="steps">${steps.map((st) => {
         const it = itemBy(st.cls);
         return `<li class="step">
@@ -310,15 +312,15 @@
     const rows = E.compareStyles(S, S.ctx, 20000);
     const best = { total: Math.max(...rows.map((x) => x.total)), ehp: Math.max(...rows.map((x) => x.ehp)), cc: Math.max(...rows.map((x) => x.cc)), heal: Math.max(...rows.map((x) => x.heal)), duel: Math.max(...rows.map((x) => x.duel)) };
     const delta = (v, b) => (b > 0 && v < b * 0.995 ? ` <small class="down">${fmt((v / b - 1) * 100)} %</small>` : (b > 0 ? ' <small class="up">max</small>' : ''));
-    return `<div class="card" style="margin-bottom:10px"><h3>Les styles comparés (environ 20 000 âmes d'achats chacun)</h3>
+    return `<div class="card" style="margin-bottom:10px"><h3>Arme, Spirit ou Hybride, avec ton profil de combat (environ 20 000 âmes d'achats chacun)</h3>
       ${styleChart(rows, best)}
-      <div class="scroll"><table class="t"><thead><tr><th>Style</th><th class="n">Âmes</th><th class="n">Duel</th><th class="n">Dégâts en ${rows[0].T} s</th><th class="n">PV effectifs</th><th class="n">Contrôle</th><th class="n">Soins</th><th class="n">Tue la cible en</th><th>Premiers achats</th></tr></thead><tbody>
+      <div class="scroll"><table class="t"><thead><tr><th>Dégâts du build</th><th class="n">Âmes</th><th class="n">Duel</th><th class="n">Dégâts en ${rows[0].T} s</th><th class="n">PV effectifs</th><th class="n">Contrôle</th><th class="n">Soins</th><th class="n">Tue la cible en</th><th>Premiers achats</th></tr></thead><tbody>
       ${rows.map((x) => `<tr><td><button class="btn small ghost" data-style="${x.key}" style="padding:2px 8px">${esc(x.label)}</button></td><td class="n">${fmt(x.souls)}</td>
         <td class="n"><b>${fmt(x.duel / best.duel * 100)}</b>${delta(x.duel, best.duel)}</td>
         <td class="n">${fmt(x.total)}${delta(x.total, best.total)}</td><td class="n">${fmt(x.ehp)}${delta(x.ehp, best.ehp)}</td><td class="n">${fmt(x.cc, 1)} s${x.slow > 0.5 ? ` <small class="muted">+${fmt(x.slow, 1)} s ralenti</small>` : ''}</td><td class="n">${fmt(x.heal)}${delta(x.heal, best.heal)}</td><td class="n">${fmt(x.ttk, 1)} s</td>
         <td><small>${esc(x.path.slice(0, 4).map((st) => st.name).join(' > '))}</small></td></tr>`).join('')}
       </tbody></table></div>
-      <p class="note"><b>Duel</b> = dégâts par seconde × PV effectifs, ramené à 100 pour le meilleur style. En 1 contre 1, celui qui a le plus grand produit gagne : −30 % de dégâts se compensent par +43 % de survie, pas par +30 %. Les écarts en % (en rouge) se lisent par rapport au meilleur de la colonne. Ça ne mesure pas le rôle en équipe (encaisser pour les autres, contrôler, soigner les alliés). Contrôle = secondes où la cible est étourdie, immobilisée ou endormie (compte pour moitié). Soins = tout ce que tu récupères pendant le combat (sorts, items, vol de vie, régénération). Même budget, mêmes réglages. Les sorts sont calculés de façon générique (dégâts, soins, contrôles) : les effets spéciaux (zones, cumuls, invocations) restent approximatifs, un écart faible ne tranche pas.</p></div>`;
+      <p class="note"><b>Duel</b> = dégâts par seconde × PV effectifs, ramené à 100 pour le meilleur choix. En 1 contre 1, celui qui a le plus grand produit gagne : −30 % de dégâts se compensent par +43 % de survie, pas par +30 %. Les écarts en % (en rouge) se lisent par rapport au meilleur de la colonne. Ça ne mesure pas le rôle en équipe (encaisser pour les autres, contrôler, soigner les alliés). Contrôle = secondes où la cible est étourdie, immobilisée ou endormie (compte pour moitié). Soins = tout ce que tu récupères pendant le combat (sorts, items, vol de vie, régénération). Même budget, mêmes réglages. Les sorts sont calculés de façon générique (dégâts, soins, contrôles) : les effets spéciaux (zones, cumuls, invocations) restent approximatifs, un écart faible ne tranche pas.</p></div>`;
   }
 
   // Encadré « conseil » : quoi acheter et pourquoi, sans clic.
@@ -563,15 +565,18 @@
   function openExport() {
     const d = $('#dlg');
     const hero = E.idx.heroById.get(S.heroId);
-    const style = S.style || 'auto';
+    const style = ['ad', 'ap', 'hybride'].includes(S.style) ? S.style : 'auto';
     const steps = E.buildPath(S, S.ctx, { steps: 16, style });
+    const rc = E.compute(S, S.ctx).ctx;
+    const dmgLabel = E.STYLES[style === 'auto' ? E.autoDamageType(S.heroId) : style].label;
+    const profLabel = E.ARCHETYPES[rc.archetype] ? E.ARCHETYPES[rc.archetype].label : '';
     const owned = S.items.map((c) => itemBy(c)).filter(Boolean);
     const phases = [
       ['Début', (st) => st.cumul <= 4800],
       ['Milieu', (st) => st.cumul > 4800 && st.cumul <= 16000],
       ['Fin', (st) => st.cumul > 16000],
     ];
-    const name = `${hero.name} · ${E.STYLES[style].label} · Theorycraft`;
+    const name = `${hero.name} · ${profLabel} ${dmgLabel} · Theorycraft`;
     const lines = [name, ''];
     if (owned.length) lines.push('Déjà acheté : ' + owned.map((i) => i.name).join(', '), '');
     const blocks = phases.map(([label, test]) => {
@@ -599,7 +604,7 @@
         <p class="note" style="margin:6px 0 0">Format du code relevé par des outils de la communauté, pas encore testé de mon côté : dis-moi si le jeu le refuse. Sinon, recrée-le à la main avec la liste ci-dessous.</p>
         <details style="margin-top:6px"><summary class="note">Voir le code</summary><textarea readonly style="width:100%;height:70px;font-size:12px">${esc(ui.exportCode)}</textarea></details></div>
       ${blocks}
-      <p class="note">Ordre calculé avec ton style « ${esc(E.STYLES[style].label)} » et tes réglages actuels.</p></div>`;
+      <p class="note">Ordre calculé pour le profil « ${esc(profLabel)} », dégâts « ${esc(dmgLabel)} ».</p></div>`;
     if (!d.open) d.showModal();
   }
 

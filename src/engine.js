@@ -439,8 +439,8 @@
   // ---------------------------------------------------------------- calcul complet d'un build
   // Profils de combat : un seul réglage simple, choisi automatiquement selon le héros.
   const ARCHETYPES = {
-    bruiser: { label: 'Bruiser', T: 12, dists: [[8, 0.6], [22, 0.4]], accuracy: 0.65, weight: 0.45, desc: 'combats longs au contact, tu encaisses beaucoup' },
-    tank: { label: 'Tank', T: 14, dists: [[8, 0.5], [22, 0.5]], accuracy: 0.6, weight: 0.35, desc: 'combats longs, tu encaisses pour l\'équipe' },
+    bruiser: { label: 'Bruiser', T: 12, dists: [[8, 0.6], [22, 0.4]], accuracy: 0.65, weight: 0.45, minVit: 0.3, desc: 'combats longs au contact, tu encaisses beaucoup' },
+    tank: { label: 'Tank', T: 14, dists: [[8, 0.5], [22, 0.5]], accuracy: 0.6, weight: 0.35, minVit: 0.45, desc: 'combats longs, tu encaisses pour l\'équipe' },
     tireur: { label: 'Tireur', T: 8, dists: [[8, 0.2], [22, 0.6], [32, 0.2]], accuracy: 0.55, weight: 0.6, desc: 'tu tires à distance, combats moyens' },
     assassin: { label: 'Assassin', T: 5, dists: [[8, 0.6], [22, 0.4]], accuracy: 0.6, weight: 0.7, desc: 'tu entres, tu fais mal vite, tu ressors' },
     mage: { label: 'Mage', T: 8, dists: [[8, 0.3], [22, 0.7]], accuracy: 0.55, weight: 0.6, desc: 'dégâts de sorts à mi-distance' },
@@ -801,17 +801,26 @@
   // Les items chers sont pénalisés par le temps qu'il faut pour les payer (tempo).
   // Le coût d'un emplacement augmente avec la partie (la moitié d'un item moyen), pour ne pas remplir
   // le build de petits items. Quand tout est plein, on revend l'item qui rapporte le moins.
-  // Styles de build : quels arbres sont autorisés et quelle priorité dégâts/survie.
+  // Type de dégâts du build : quels arbres d'items sont autorisés. Le profil de combat (Bruiser, Tank…)
+  // décide de la priorité dégâts/survie ; ici on choisit seulement arme, spirit ou les deux.
   const STYLES = {
-    auto: { label: 'Équilibré', slots: null, weight: null },
-    ad: { label: 'Arme (AD)', slots: ['weapon', 'vitality'], weight: 0.7 },
-    ap: { label: 'Spirit (AP)', slots: ['spirit', 'vitality'], weight: 0.7 },
-    bruiser: { label: 'Bruiser', slots: null, weight: 0.45, minVit: 0.35 },
-    tank: { label: 'Tank', slots: null, weight: 0.15 },
+    ad: { label: 'Arme (AD)', slots: ['weapon', 'vitality'] },
+    ap: { label: 'Spirit (AP)', slots: ['spirit', 'vitality'] },
+    hybride: { label: 'Hybride', slots: null },
   };
+  let dmgCache = null;
+  function autoDamageType(heroId) {
+    if (!dmgCache) {
+      dmgCache = new Map();
+      for (const r of heroProfiles(15000, { profile: 'none' })) dmgCache.set(r.id, r.style === 'Arme (AD)' ? 'ad' : r.style === 'Spirit (AP)' ? 'ap' : 'hybride');
+    }
+    return dmgCache.get(heroId) || 'hybride';
+  }
   function buildPath(state, ctxIn, opts = {}) {
-    const style = STYLES[opts.style || 'auto'] || STYLES.auto;
-    const c = resolveCtx(style.weight === null ? ctxIn : { ...(ctxIn || {}), weight: style.weight }, state.heroId);
+    const dmgKey = !opts.style || opts.style === 'auto' ? autoDamageType(state.heroId) : opts.style;
+    const c = resolveCtx(ctxIn, state.heroId);
+    const arch = ARCHETYPES[c.archetype] || {};
+    const style = { ...(STYLES[dmgKey] || STYLES.hybride), minVit: arch.minVit || 0 };
     const maxSteps = opts.steps || 12;
     const cap = opts.maxNetWorth || 50000;
     let items = [...(state.items || [])];
@@ -882,6 +891,7 @@
   // Compare les styles de build au même nombre d'âmes (dégâts et survie à la fin de chaque ordre).
   function compareStyles(state, ctxIn, budget = 20000) {
     return Object.entries(STYLES).map(([key, st]) => {
+      // même profil de combat pour tous : seul le type de dégâts change
       const path = buildPath(state, ctxIn, { style: key, steps: 30, budget, withFinal: true });
       const f = path.final;
       return { key, label: st.label, path, souls: path.length ? path[path.length - 1].cumul : 0, total: f ? f.totals.total : 0, ehp: f ? f.totals.ehp : 0, ttk: f ? f.totals.ttk : Infinity, T: f ? f.ctx.T : 0, cc: f ? f.totals.ccTime : 0, slow: f ? f.cc.slowTime : 0, heal: f ? f.totals.heal : 0,
@@ -1019,7 +1029,7 @@
 
   const api = {
     buildCode,
-    heroProfiles, popularFor, playerSlotShare, buildPath, compareStyles, STYLES,
+    heroProfiles, popularFor, playerSlotShare, buildPath, compareStyles, STYLES, autoDamageType,
     init, compute, stageFor, rank, sellOptions, coverage, itemStatus, priceFor, weaponCore, investBonus, heroLevel, targetFor,
     PRESETS, DISTANCES, TARGETS, AUTO_FIGHT, autoDists, ARCHETYPES, autoArchetype, DEFAULT_CTX, PROCS, UNITS_PER_M, RELOAD_EXTRA,
     get data() { return G; }, idx,
