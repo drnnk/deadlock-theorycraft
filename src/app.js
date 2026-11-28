@@ -223,6 +223,14 @@
       <div class="rank">${later.map((x, k) => row(x, k, true)).join('')}</div>`;
   }
 
+  // Badge « victoires » : écart de taux de victoire quand les joueurs achètent l'item à ce moment.
+  function wrBadge(w) {
+    if (!w) return '<span class="wrb none" title="Pas assez de parties où cet item est acheté à ce moment">victoires : pas de données</span>';
+    const d = w.delta * 100;
+    const cls = !w.reliable ? 'unsure' : d >= 0 ? 'pos' : 'neg';
+    return `<span class="wrb ${cls}" title="${fmt(w.n)} achats à ce moment, ${fmt(w.wr * 100, 1)} % de victoires">${d >= 0 ? '+' : '−'}${fmt(Math.abs(d), 1)} pts de victoires${w.reliable ? '' : ' (peu sûr)'}</span>`;
+  }
+
   // Atelier : on choisit ensemble, item par item.
   function workshopBlock(r) {
     const st = E.stepOptions(S, S.ctx);
@@ -237,6 +245,7 @@
         <div class="opt-head">${itemIcon(it, top ? 72 : 52)}<div>
           <div class="opt-tags">${o.tags.map((t) => `<span class="otag">${esc(t)}</span>`).join('')}</div>
           <div class="name"><button class="linkbtn" data-item="${esc(o.cls)}" style="font-size:inherit">${esc(o.name)}</button> <span class="tag">${o.price < o.cost ? `<s>${fmt(o.cost)}</s> ` : ''}${fmt(o.price)}</span>${it.active ? ' <span class="badge active">actif</span>' : ''}</div>
+          <div style="margin:2px 0 4px">${wrBadge(o.wrInfo)}</div>
           <div class="gains"><span>Dégâts ${pct(o.dDps)}</span><div class="bar"><i class="c-weapon" style="width:${Math.max(0, o.dDps) / maxV * 100}%"></i></div>
           <span>Survie ${pct(o.dEhp)}</span><div class="bar"><i class="c-vitality" style="width:${Math.max(0, o.dEhp) / maxV * 100}%"></i></div></div>
           ${top ? '' : `<div class="note">Recommandation : ${fmt(o.rankScore * 100)} % de mon choix</div>`}
@@ -253,14 +262,14 @@
     return `<div class="workshop">
       <div class="section-title" style="margin-top:2px"><span class="tag">Item n° ${st.step}</span><span class="t">On choisit ensemble</span><hr></div>
       <div class="trail">${owned.length ? owned.map((it, k) => `<span class="crumb" title="${esc(it.name)}">${k + 1}. ${esc(it.name)}</span>`).join('<span class="arrow">›</span>') + ` <button class="linkbtn" data-undo="1">annuler le dernier</button>` : '<span class="note">Aucun item pour l\'instant. Voici les pistes pour ton premier achat.</span>'}</div>
-      <p class="note">Vers la minute ${fmt(st.minute, 0)} (environ ${fmt(st.netWorth)} âmes investies). Classées de la meilleure à la moins bonne : calcul (dégâts et survie selon ton profil) × tempo × victoires des joueurs. Les cartes ne dépassent pas ${fmt(st.cap)} âmes à cette étape. Clique un nom pour sa fiche complète.</p>
+      <p class="note">Vers la minute ${fmt(st.minute, 0)} (environ ${fmt(st.netWorth)} âmes investies). Classées de la meilleure à la moins bonne : calcul (dégâts et survie selon ton profil) × tempo × victoires des joueurs. « pts de victoires » = combien les joueurs qui l'achètent à ce moment gagnent plus (ou moins) que la moyenne du héros. Les cartes ne dépassent pas ${fmt(st.cap)} âmes à cette étape. Clique un nom pour sa fiche complète.</p>
       <div class="chips" style="margin:4px 0 10px"><button class="chip ${ui.wsView !== 'graph' ? 'on' : ''}" data-wsview="cards">Cartes</button><button class="chip ${ui.wsView === 'graph' ? 'on' : ''}" data-wsview="graph">Graphique de tous les items</button></div>
       ${ui.wsView === 'graph' ? itemsChart(st) : ''}
       ${st.options.length ? card(st.options[0], 0) : ''}
       <div class="opts">${st.options.slice(1).map((o, k) => card(o, k + 1)).join('')}</div>
       ${st.others.length ? `<details class="adv" style="margin-top:10px"><summary>Les autres possibilités (${st.others.length})</summary>
         <div class="rank" style="margin-top:6px">${st.others.map((x) => `<div class="row" style="grid-template-columns:44px minmax(0,1fr) auto"><div class="icon c-${x.slot}" style="width:44px;height:44px">${x.img ? `<img src="${esc(x.img)}" alt="">` : ''}</div>
-          <div><div class="name" style="font-size:16px"><button class="linkbtn" data-item="${esc(x.cls)}" style="font-size:inherit">${esc(x.name)}</button> <span class="tag">${fmt(x.price)}</span></div><div class="story"><div>• ${esc(x.why)}</div></div></div>
+          <div><div class="name" style="font-size:16px"><button class="linkbtn" data-item="${esc(x.cls)}" style="font-size:inherit">${esc(x.name)}</button> <span class="tag">${fmt(x.price)}</span> ${wrBadge(x.wrInfo)}</div><div class="story"><div>• ${esc(x.why)}</div></div></div>
           <div class="score"><small>dégâts ${pct(x.dDps)}</small><small>survie ${pct(x.dEhp)}</small><button class="btn small ghost" data-pick="${esc(x.cls)}">Prendre</button></div></div>`).join('')}</div></details>` : ''}
     </div>`;
   }

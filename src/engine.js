@@ -1217,18 +1217,24 @@
       const f = slot === 'spirit' ? (x) => abilGain(x) * 10 + x.ts * 0.01 : (x) => x.ts;
       add(best(f, (x) => x.slot === slot), TREE[slot], 'le meilleur item de cet arbre à ce prix');
     }
+    // encore d'autres bonnes pistes, pour avoir du choix
+    const maxOpts = opts.max || 9;
+    for (const x of L.slice().sort((a, b) => b.ts - a.ts)) {
+      if (picks.length >= maxOpts) break;
+      if (!picks.some((p) => p.cls === x.cls)) add(x, 'Autre piste', 'parmi les meilleurs rapports de l\'étape');
+    }
     // classement : de la meilleure recommandation à la moins bonne
     picks.sort((a, b) => b.ts - a.ts);
     const ref = picks[0];
     const cheapest = Math.min(...picks.map((p) => p.price));
-    const options = picks.slice(0, opts.max || 7).map((x) => {
+    const options = picks.slice(0, maxOpts).map((x) => {
       const it = idx.itemByCls.get(x.cls);
       const proc = PROCS[x.cls];
       const pros = [...x.story.slice(0, 3)];
       const ps = popShare.get(x.cls);
       if (ps && ps.share >= 0.05) pros.push(`Les joueurs l'achètent souvent à ce moment (${Math.round(ps.share * 100)} % des achats).`);
       const wrr = wrMap.get(it.id);
-      if (wrr && wrr.reliable && wrr.delta > 0.005) pros.push(`Les joueurs qui l'achètent à ce moment gagnent plus : ${(wrr.wr * 100).toFixed(1).replace('.', ',')} % de victoires, +${(wrr.delta * 100).toFixed(1).replace('.', ',')} pts par rapport à la moyenne du héros.`);
+
       const cons = [];
       if (x.dDps < 0.005) cons.push('Ne t\'apporte presque aucun dégât.');
       if (x.dEhp < 0.005) cons.push('Ne te rend pas plus solide.');
@@ -1252,7 +1258,7 @@
       if (it.slot === 'spirit' && dmgType === 'ad' && !(ps && ps.share >= 0.05)) cons.push('Ton héros profite peu du spirit (les joueurs le jouent surtout à l\'arme).');
       if (it.slot === 'weapon' && dmgType === 'ap' && !(ps && ps.share >= 0.05)) cons.push('Ton héros se joue surtout aux sorts : l\'arme compte moins pour lui.');
       if (pop.length && !ps) cons.push('Rarement acheté par les joueurs à ce moment.');
-      if (wrr && wrr.reliable && wrr.delta < -0.005) cons.push(`Les joueurs qui l'achètent à ce moment gagnent moins : ${(wrr.wr * 100).toFixed(1).replace('.', ',')} % de victoires, ${(wrr.delta * 100).toFixed(1).replace('.', ',')} pts par rapport à la moyenne du héros.`);
+
       if (it.slot === 'spirit') {
         const g = abilGain(x);
         if (g < 0.05) cons.push(`Tes sorts n'y gagnent presque rien (+${Math.round(g * 100)} % de dégâts de sorts) : ils montent peu avec le spirit.`);
@@ -1267,12 +1273,14 @@
       const what = itemSummary(it)
         .concat(proc && proc.note ? [`Effet : ${proc.note}`] : [])
         .concat(texts.map((t) => `${t.type === 'active' ? 'Actif (texte du jeu)' : 'Texte du jeu'} : ${t.text}`));
-      return { ...x, pros, cons, vs, what, extras: offScore(it), players: ps || null, rankScore: x.ts / (ref ? ref.ts : 1) };
+      const wrInfo = wrr ? { delta: wrr.delta, wr: wrr.wr, n: wrr.n, reliable: wrr.reliable } : null;
+      return { ...x, pros, cons, vs, what, extras: offScore(it), players: ps || null, rankScore: x.ts / (ref ? ref.ts : 1), wrInfo };
     });
     const shown = new Set(options.map((o) => o.cls));
     const others = all.filter((x) => !shown.has(x.cls)).sort((a, b) => b.ts - a.ts).slice(0, opts.others || 12).map((x) => ({
       cls: x.cls, name: x.name, img: x.img, slot: x.slot, price: x.price, dDps: x.dDps, dEhp: x.dEhp,
       why: x.story[0] || 'effet non chiffré ici', status: x.status,
+      wrInfo: (() => { const r = wr0.get(idx.itemByCls.get(x.cls)?.id); return r ? { delta: r.delta, wr: r.wr, n: r.n, reliable: r.reliable } : null; })(),
     }));
     const cloud = all.map((x) => ({ cls: x.cls, name: x.name, slot: x.slot, price: x.price, dDps: x.dDps, dEhp: x.dEhp, ts: x.ts, inCap: x.price <= cap, active: idx.itemByCls.get(x.cls)?.active }));
     return { step: owned.length + 1, netWorth: nw, minute, before: rk.before, options, others, free, cap, cloud, weight: c.weight };
