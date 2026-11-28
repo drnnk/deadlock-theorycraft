@@ -213,13 +213,47 @@
       </div>`;
     };
     return `
-      <div class="board-head"><div class="title-strip">QUOI ACHETER<small>CLASSEMENT PAR ÂME DÉPENSÉE</small></div>${headSummary(r)}</div>
-      ${pathBlock(r)}
+      <div class="board-head"><div class="title-strip">QUOI ACHETER<small>ON THÉORYCRAFTE ENSEMBLE</small></div>${headSummary(r)}</div>
+      ${workshopBlock(r)}
+      <details class="adv" style="margin:12px 0"><summary>Voir un ordre d'achat complet calculé automatiquement</summary>${pathBlock(r)}</details>
       <p class="note">${modeTxt} Score = ${fmt(S.ctx.weight * 100)} % dégâts + ${fmt((1 - S.ctx.weight) * 100)} % survie. Clique une ligne pour tout le détail.</p>
       <div class="section-title"><span class="tag"><i class="soul"></i> ${fmt(S.souls)}</span><span class="t">Détail : tout ce qui est achetable maintenant</span><hr></div>
       <div class="rank">${now.length ? now.slice(0, 25).map((x, k) => row(x, k, false)).join('') : '<p class="note">Rien d\'achetable avec tes âmes actuelles.</p>'}</div>
       <div class="section-title"><span class="t">Plus tard (à ${fmt(S.ctx.soulsPerMin)} âmes/min)</span><hr></div>
       <div class="rank">${later.map((x, k) => row(x, k, true)).join('')}</div>`;
+  }
+
+  // Atelier : on choisit ensemble, item par item.
+  function workshopBlock(r) {
+    const st = E.stepOptions(S, S.ctx);
+    const owned = S.items.map((c) => itemBy(c)).filter(Boolean);
+    const maxV = Math.max(0.01, ...st.options.map((o) => Math.max(o.dDps, o.dEhp)));
+    const card = (o) => {
+      const it = itemBy(o.cls);
+      return `<div class="opt">
+        <div class="opt-head">${itemIcon(it, 52)}<div>
+          <div class="opt-tags">${o.tags.map((t) => `<span class="otag">${esc(t)}</span>`).join('')}</div>
+          <div class="name">${esc(o.name)} <span class="tag">${o.price < o.cost ? `<s>${fmt(o.cost)}</s> ` : ''}${fmt(o.price)}</span></div>
+          <div class="gains"><span>Dégâts ${pct(o.dDps)}</span><div class="bar"><i class="c-weapon" style="width:${Math.max(0, o.dDps) / maxV * 100}%"></i></div>
+          <span>Survie ${pct(o.dEhp)}</span><div class="bar"><i class="c-vitality" style="width:${Math.max(0, o.dEhp) / maxV * 100}%"></i></div></div>
+        </div></div>
+        <div class="pc"><b class="up">Pourquoi c'est intéressant</b><ul>${(o.pros.length ? o.pros : ['Rien de chiffrable sur les dégâts ou la survie.']).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
+        ${o.extras.length ? `<div class="pc"><b>Ce que le calcul ne compte pas</b><ul>${o.extras.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
+        ${o.cons.length ? `<div class="pc"><b class="down">Les points faibles</b><ul>${o.cons.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
+        ${o.vs ? `<p class="note" style="margin:4px 0 0">${esc(o.vs)}</p>` : ''}
+        <button class="btn small buy" data-pick="${esc(o.cls)}" style="margin-top:8px">Je prends ${esc(o.name)}</button>
+      </div>`;
+    };
+    return `<div class="workshop">
+      <div class="section-title" style="margin-top:2px"><span class="tag">Item n° ${st.step}</span><span class="t">On choisit ensemble</span><hr></div>
+      <div class="trail">${owned.length ? owned.map((it, k) => `<span class="crumb" title="${esc(it.name)}">${k + 1}. ${esc(it.name)}</span>`).join('<span class="arrow">›</span>') + ` <button class="linkbtn" data-undo="1">annuler le dernier</button>` : '<span class="note">Aucun item pour l\'instant. Voici les pistes pour ton premier achat.</span>'}</div>
+      <p class="note">Vers la minute ${fmt(st.minute, 0)} de jeu (environ ${fmt(st.netWorth)} âmes au total). Chaque carte est une piste différente : lis les pour et les contre, puis choisis. Tu peux aussi prendre un autre item dans la liste du dessous.</p>
+      <div class="opts">${st.options.map(card).join('')}</div>
+      ${st.others.length ? `<details class="adv" style="margin-top:10px"><summary>Les autres possibilités (${st.others.length})</summary>
+        <div class="rank" style="margin-top:6px">${st.others.map((x) => `<div class="row" style="grid-template-columns:44px minmax(0,1fr) auto"><div class="icon c-${x.slot}" style="width:44px;height:44px">${x.img ? `<img src="${esc(x.img)}" alt="">` : ''}</div>
+          <div><div class="name" style="font-size:16px">${esc(x.name)} <span class="tag">${fmt(x.price)}</span></div><div class="story"><div>• ${esc(x.why)}</div></div></div>
+          <div class="score"><small>dégâts ${pct(x.dDps)}</small><small>survie ${pct(x.dEhp)}</small><button class="btn small ghost" data-pick="${esc(x.cls)}">Prendre</button></div></div>`).join('')}</div></details>` : ''}
+    </div>`;
   }
 
   // Ordre d'achat : item 1, puis 2, puis 3…
@@ -647,6 +681,8 @@
     if (d.ctx) { S.ctx[d.ctx] = d.val; profilesCache = null; render(); return; }
     if (d.resetCtx) { S.ctx = { ...E.DEFAULT_CTX }; profilesCache = null; render(); return; }
     if (d.style) { S.style = d.style; render(); return; }
+    if (d.pick) { addItem(d.pick); render(); window.scrollTo({ top: document.querySelector('.workshop')?.getBoundingClientRect().top + window.scrollY - 10, behavior: 'smooth' }); return; }
+    if (d.undo) { S.items = S.items.slice(0, -1); render(); return; }
     if (d.toggleProfile) { ui.showProfile = !ui.showProfile; render(); return; }
     if (d.export) { dlgKind = 'export'; openExport(); return; }
     if (d.copycode) {

@@ -900,6 +900,93 @@
     });
   }
 
+  // Ce que le score ne compte pas (farm, lane, déplacement…) mais qui explique souvent un achat.
+  const OFF_SCORE = {
+    WEAPON_DAMAGE_TO_NPC_INCREASE: (v) => `+${v} % de dégâts d'arme sur les monstres et sbires : tu farmes plus vite`,
+    BULLET_RESIST_NON_HERO: (v) => `+${v} % de résistance aux balles des monstres et sbires : tu tiens mieux en lane`,
+    OUT_OF_COMBAT_HEALTH_REGEN: (v) => `+${v} PV/s de régénération hors combat : tu restes plus longtemps en lane`,
+    MOVEMENT_SPEED_MAX: (v) => `+${v} m/s de vitesse de déplacement`,
+    SPRINT_SPEED_BONUS: (v) => `+${v} m/s de vitesse de sprint`,
+    STAMINA: (v) => `+${v} d'endurance (dashs)`,
+    TECH_RANGE_PERCENT: (v) => `+${v} % de portée des sorts`,
+    BONUS_BULLET_SPEED_PERCENT: (v) => `+${v} % de vitesse des balles : plus facile de toucher de loin`,
+    STATUS_RESISTANCE: (v) => `+${v} % de résistance aux effets négatifs`,
+    MELEE_RESIST: (v) => `+${v} % de résistance à la mêlée`,
+  };
+  function offScore(item) {
+    const out = [];
+    for (const p of Object.values(item.props)) if (p.sec === 'innate' && p.t && OFF_SCORE[p.t] && p.v) out.push(OFF_SCORE[p.t](String(p.v).replace('.', ',')));
+    const proc = PROCS[item.cls];
+    if (proc && (proc.util || proc.melee) && proc.note) out.push(proc.note.replace(/\.$/, '') + ' (non compté)');
+    return out;
+  }
+
+  // Atelier « item par item » : pour la prochaine étape, quelques options contrastées, avec pour chacune
+  // ce qu'elle apporte, ses points faibles, et la comparaison avec le meilleur rapport.
+  function stepOptions(stateIn, ctxIn, opts = {}) {
+    // On réfléchit à l'achat suivant : on suppose que tu as farmé au moins le prix d'un petit item.
+    const spent = (stateIn.items || []).reduce((a, cls) => a + (idx.itemByCls.get(cls)?.cost || 0), 0);
+    const state = { ...stateIn, netWorth: spent + Math.max(stateIn.souls || 0, 800) };
+    const rk = rank(state, ctxIn);
+    const c = rk.before.ctx;
+    const nw = rk.before.netWorth;
+    const owned = state.items || [];
+    const free = c.maxSlots - owned.length;
+    const tempo = (x) => 1 / (1 + x.price / Math.max(4000, nw));
+    const L = rk.list.filter((x) => x.fits && x.value > -0.5).map((x) => ({ ...x, ts: x.perK * tempo(x) }));
+    const minute = Math.max(0.5, nw / c.soulsPerMin);
+    const pop = popularFor(state.heroId, minute);
+    const popShare = new Map(pop.map((p) => [p.item.cls, p]));
+    const dmgType = autoDamageType(state.heroId);
+    const picks = [];
+    const add = (x, tag, why) => {
+      if (!x) return;
+      const ex = picks.find((p) => p.cls === x.cls);
+      if (ex) { ex.tags.push(tag); return; }
+      picks.push({ ...x, tag, tags: [tag], tagWhy: why });
+    };
+    const best = (f, filter = () => true) => L.filter(filter).sort((a, b) => f(b) - f(a))[0];
+    add(best((x) => x.ts), 'Meilleur rapport', 'le plus de gain par âme, en comptant le temps pour le payer');
+    add(best((x) => x.dDps * tempo(x) / Math.max(1, x.price), (x) => x.dDps > 0.005), 'Le plus de dégâts', 'le plus de dégâts pour le prix');
+    add(best((x) => x.dEhp * tempo(x) / Math.max(1, x.price), (x) => x.dEhp > 0.005), 'Le plus solide', 'le plus de survie pour le prix');
+    add(best((x) => x.ts, (x) => x.replaces.length > 0), 'Amélioration', 'améliore un item que tu as déjà, sans prendre d\'emplacement');
+    const popPick = pop.map((p) => L.find((x) => x.cls === p.item.cls)).find(Boolean);
+    add(popPick, 'Choix des joueurs', 'l\'item le plus acheté par les joueurs à ce moment de la partie');
+    add(best((x) => x.ts, (x) => x.slot === 'spirit' && x.abilityDelta.some((a) => a.after > a.before + 1)), 'Pour les sorts', 'le meilleur item spirit pour tes sorts');
+    const ref = picks[0];
+    const cheapest = Math.min(...picks.map((p) => p.price));
+    const options = picks.slice(0, opts.max || 6).map((x) => {
+      const it = idx.itemByCls.get(x.cls);
+      const proc = PROCS[x.cls];
+      const pros = [...x.story.slice(0, 3)];
+      const ps = popShare.get(x.cls);
+      if (ps && ps.share >= 0.05) pros.push(`Les joueurs l'achètent souvent à ce moment (${Math.round(ps.share * 100)} % des achats, ${Math.round(ps.wr * 100)} % de victoires).`);
+      const cons = [];
+      if (x.dDps < 0.005) cons.push('Ne t\'apporte presque aucun dégât.');
+      if (x.dEhp < 0.005) cons.push('Ne te rend pas plus solide.');
+      if (x.price > cheapest) cons.push(`Plus cher : environ ${((x.price - cheapest) / c.soulsPerMin).toFixed(1).replace('.', ',')} min de farm de plus que l'option la moins chère.`);
+      if (proc && proc.note && /\b(si|quand|au-delà|à moins de|au-dessus|sous|après|lorsque)\b/i.test(proc.note)) cons.push(`Sous condition : ${proc.note.replace(/\.$/, '')}.`);
+      if (x.status.code === 'estime') cons.push('Effet calculé avec des hypothèses (à vérifier en jeu).');
+      if (x.status.code === 'partiel') cons.push(it.active ? 'Son effet actif (à déclencher) n\'est pas compté.' : x.status.why + '.');
+      if (x.extraSlot && free <= 3) cons.push(`Prend un emplacement (il en reste ${free}).`);
+      if (it.slot === 'spirit' && dmgType === 'ad' && !(ps && ps.share >= 0.05)) cons.push('Ton héros profite peu du spirit (les joueurs le jouent surtout à l\'arme).');
+      if (it.slot === 'weapon' && dmgType === 'ap' && !(ps && ps.share >= 0.05)) cons.push('Ton héros se joue surtout aux sorts : l\'arme compte moins pour lui.');
+      if (pop.length && !ps) cons.push('Rarement acheté par les joueurs à ce moment.');
+      let vs = '';
+      if (ref && x.cls !== ref.cls) {
+        const d = (a) => `${a >= 0 ? '+' : ''}${Math.round(a * 100)} %`;
+        vs = `Face à ${ref.name} : dégâts ${d(x.dDps - ref.dDps)}, survie ${d(x.dEhp - ref.dEhp)}, ${x.price === ref.price ? 'même prix' : (x.price > ref.price ? '+' : '−') + Math.abs(x.price - ref.price) + ' âmes'}.`;
+      }
+      return { ...x, pros, cons, vs, extras: offScore(it), players: ps || null };
+    });
+    const shown = new Set(options.map((o) => o.cls));
+    const others = L.filter((x) => !shown.has(x.cls)).sort((a, b) => b.ts - a.ts).slice(0, opts.others || 12).map((x) => ({
+      cls: x.cls, name: x.name, img: x.img, slot: x.slot, price: x.price, dDps: x.dDps, dEhp: x.dEhp,
+      why: x.story[0] || 'effet non chiffré ici', status: x.status,
+    }));
+    return { step: owned.length + 1, netWorth: nw, minute, before: rk.before, options, others, free };
+  }
+
   // Revente : vendre un item possédé (50 % remboursés) pour en acheter un autre.
   function sellOptions(state, ctxIn, top = 8) {
     const c = resolveCtx(ctxIn, state.heroId);
@@ -1029,7 +1116,7 @@
 
   const api = {
     buildCode,
-    heroProfiles, popularFor, playerSlotShare, buildPath, compareStyles, STYLES, autoDamageType,
+    heroProfiles, popularFor, playerSlotShare, buildPath, stepOptions, compareStyles, STYLES, autoDamageType,
     init, compute, stageFor, rank, sellOptions, coverage, itemStatus, priceFor, weaponCore, investBonus, heroLevel, targetFor,
     PRESETS, DISTANCES, TARGETS, AUTO_FIGHT, autoDists, ARCHETYPES, autoArchetype, DEFAULT_CTX, PROCS, UNITS_PER_M, RELOAD_EXTRA,
     get data() { return G; }, idx,
