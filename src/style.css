@@ -392,3 +392,4 @@ dialog ul { margin: 0; padding-left: 20px; }
 .wrb.neg { background: #a4372b; color: #fff; }
 .wrb.unsure { background: #e2dccd; color: #5a4d36; }
 .wrb.none { background: transparent; color: var(--ink-soft); border: 1px dashed var(--paper-edge); font-weight: 600; }
+.opt.top { padding-top: 32px; }
