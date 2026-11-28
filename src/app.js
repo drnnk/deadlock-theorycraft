@@ -242,7 +242,7 @@
       const top = k === 0;
       return `<div class="opt ${top ? 'top' : ''}">
         <div class="opt-rank">${top ? 'MON CHOIX' : 'N° ' + (k + 1)}</div>
-        <div class="opt-head">${itemIcon(it, top ? 72 : 52)}<div>
+        <div class="opt-head">${itemIcon(it, 52)}<div>
           <div class="opt-tags">${o.tags.map((t) => `<span class="otag">${esc(t)}</span>`).join('')}</div>
           <div class="name"><button class="linkbtn" data-item="${esc(o.cls)}" style="font-size:inherit">${esc(o.name)}</button> <span class="tag">${o.price < o.cost ? `<s>${fmt(o.cost)}</s> ` : ''}${fmt(o.price)}</span>${it.active ? ' <span class="badge active">actif</span>' : ''}</div>
           <div style="margin:2px 0 4px">${wrBadge(o.wrInfo)}</div>
@@ -252,11 +252,11 @@
         </div></div>
         <div class="what"><b>Ce qu'il fait</b><ul>${o.what.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
         <div class="opt-body">
-          ${list('Pourquoi le prendre', 'up', o.pros, top ? 5 : 3)}
-          ${list('Les points faibles', 'down', o.cons, top ? 5 : 3)}
+          ${list('Pourquoi le prendre', 'up', o.pros, 3)}
+          ${list('Les points faibles', 'down', o.cons, 3)}
         </div>
         ${o.vs ? `<p class="note" style="margin:4px 0 0">${esc(o.vs)}</p>` : ''}
-        <button class="btn ${top ? '' : 'small'} buy" data-pick="${esc(o.cls)}" style="margin-top:8px">Je prends ${esc(o.name)}</button>
+        <button class="btn small buy" data-pick="${esc(o.cls)}" style="margin-top:8px">Je prends ${esc(o.name)}</button>
       </div>`;
     };
     return `<div class="workshop">
@@ -265,8 +265,7 @@
       <p class="note">Vers la minute ${fmt(st.minute, 0)} (environ ${fmt(st.netWorth)} âmes investies). Classées de la meilleure à la moins bonne : calcul (dégâts et survie selon ton profil) × tempo × victoires des joueurs. « pts de victoires » = combien les joueurs qui l'achètent à ce moment gagnent plus (ou moins) que la moyenne du héros. Les cartes ne dépassent pas ${fmt(st.cap)} âmes à cette étape. Clique un nom pour sa fiche complète.</p>
       <div class="chips" style="margin:4px 0 10px"><button class="chip ${ui.wsView !== 'graph' ? 'on' : ''}" data-wsview="cards">Cartes</button><button class="chip ${ui.wsView === 'graph' ? 'on' : ''}" data-wsview="graph">Graphique de tous les items</button></div>
       ${ui.wsView === 'graph' ? itemsChart(st) : ''}
-      ${st.options.length ? card(st.options[0], 0) : ''}
-      <div class="opts">${st.options.slice(1).map((o, k) => card(o, k + 1)).join('')}</div>
+      <div class="opts">${st.options.map((o, k) => card(o, k)).join('')}</div>
       ${st.others.length ? `<details class="adv" style="margin-top:10px"><summary>Les autres possibilités (${st.others.length})</summary>
         <div class="rank" style="margin-top:6px">${st.others.map((x) => `<div class="row" style="grid-template-columns:44px minmax(0,1fr) auto"><div class="icon c-${x.slot}" style="width:44px;height:44px">${x.img ? `<img src="${esc(x.img)}" alt="">` : ''}</div>
           <div><div class="name" style="font-size:16px"><button class="linkbtn" data-item="${esc(x.cls)}" style="font-size:inherit">${esc(x.name)}</button> <span class="tag">${fmt(x.price)}</span> ${wrBadge(x.wrInfo)}</div><div class="story"><div>• ${esc(x.why)}</div></div></div>

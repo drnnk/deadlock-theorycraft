@@ -374,11 +374,8 @@ dialog ul { margin: 0; padding-left: 20px; }
 
 .opt { position: relative; padding-top: 22px; }
 .opt-rank { position: absolute; top: -1px; left: -1px; background: var(--label); color: var(--paper); font: 400 12px/1 var(--font-title); letter-spacing: .08em; padding: 4px 8px; border-radius: 6px 0 6px 0; }
-.opt.top { border: 3px solid var(--weapon-d); background: rgba(255, 255, 255, .45); box-shadow: 0 4px 0 rgba(0, 0, 0, .15); margin-bottom: 12px; padding: 30px 14px 14px; }
+.opt.top { border: 3px solid var(--weapon-d); background: rgba(255, 255, 255, .5); box-shadow: 0 4px 0 rgba(0, 0, 0, .15); }
 .opt.top .opt-rank { background: var(--weapon); color: var(--label); font-size: 15px; padding: 6px 12px; }
-.opt.top .name { font-size: 24px; }
-.opt.top .opt-head { grid-template-columns: 72px minmax(0, 1fr); }
-.opt.top .opt-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
 .opts { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
 .what { margin-top: 8px; padding: 6px 10px; background: rgba(0, 0, 0, .05); border-left: 3px solid var(--ink); font-size: 15px; }
 .what ul { margin: 2px 0 0; padding-left: 18px; }
