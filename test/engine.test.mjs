@@ -145,3 +145,10 @@ test('objets actifs : comptés, et moins utiles quand on en a déjà un', () => 
   const st = E.stepOptions({ heroId: heroId('Haze'), items: ['upgrade_fury_trance'], souls: 0 }, {});
   for (const o of st.options.filter((o) => E.idx.itemByCls.get(o.cls).active)) assert.ok(o.cons.some((c) => /2e objet actif/.test(c)), o.name);
 });
+
+test('même prix, autre choix : un item à 1600 est comparé à deux items moins chers', () => {
+  const s = { heroId: heroId('Rat King'), items: ['upgrade_health', 'upgrade_headshot_booster', 'upgrade_close_range'], souls: 0, netWorth: 4000 };
+  const bd = E.bundleAlternative(s, {}, 'upgrade_intensifying_clip');
+  assert.ok(bd && bd.items.length >= 2);
+  assert.ok(bd.spent <= 1600);
+});

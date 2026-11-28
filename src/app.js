@@ -544,7 +544,7 @@
   }
 
   // Joueurs : mon avis sur chaque item, en croisant les achats et victoires des joueurs avec le calcul.
-  const VERDICT_ORDER = ['pepite', 'sur', 'papier', 'joueurs', 'bon', 'piege', 'neutre', 'faible'];
+  const VERDICT_ORDER = ['pepite', 'sur', 'papier', 'joueurs', 'bon', 'contre', 'piege', 'neutre', 'faible'];
   function viewPlayers(hero, r) {
     const m = S.wrMinute === undefined ? 9 : S.wrMinute;
     const ins = E.playerInsights(S, S.ctx, m);
@@ -557,7 +557,7 @@
     rows.sort((a, b) => VERDICT_ORDER.indexOf(a.verdict.code) - VERDICT_ORDER.indexOf(b.verdict.code) || b.delta - a.delta);
     const chip = (v, l) => `<button class="chip ${m === v ? 'on' : ''}" data-wrmin="${v === null ? 'all' : v}">${l}</button>`;
     const vchip = (code, l) => (code === 'all' || counts[code]) ? `<button class="chip ${filt === code ? 'on' : ''}" data-vfilter="${code}">${l}${code !== 'all' ? ` <small>${counts[code]}</small>` : ''}</button>` : '';
-    const LABELS = { pepite: 'Pépites', sur: 'Valeurs sûres', papier: 'Bons sur le papier', joueurs: 'Les joueurs les aiment', bon: 'Plutôt bons', piege: 'Pièges ?', neutre: 'Neutres', faible: 'Plutôt faibles' };
+    const LABELS = { contre: 'Items de contre', pepite: 'Pépites', sur: 'Valeurs sûres', papier: 'Bons sur le papier', joueurs: 'Les joueurs les aiment', bon: 'Plutôt bons', piege: 'Pièges ?', neutre: 'Neutres', faible: 'Plutôt faibles' };
     const row = (x) => {
       const it = x.item;
       const open = ui.openItem === it.cls;
@@ -753,6 +753,8 @@
       <ul>${E.itemSummary(it).map((t) => `<li>${esc(t)}</li>`).join('')}${texts.map((t) => `<li><i>${t.type === 'active' ? 'Actif' : 'Passif'} :</i> ${esc(t.text)}</li>`).join('')}</ul>
       ${x ? `<h4>Ce qu'il t'apporte avec ton build actuel</h4><p class="note" style="margin:0">Dégâts ${pct(x.dDps, 1)} · survie ${pct(x.dEhp, 1)} sur un combat de ${rk.before.ctx.T} s</p>
         <ul>${(x.story.length ? x.story : ['Rien de chiffrable sur les dégâts ou la survie.']).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : owned ? '<p class="note">Déjà dans ton build.</p>' : ''}
+      ${(() => { if (!x || x.price < 1600) return ''; const bd = E.bundleAlternative(S, S.ctx, cls, rk); if (!bd) return ''; const t = E.bundleSentence(bd, it.name); return `<h4>Même prix, autre choix</h4><p class="${t.con ? 'down' : 'up'}" style="font-weight:600">${esc(t.con || t.pro)}</p>`; })()}
+      ${E.counterInfo(it) && !(ins && ins.verdict.code === 'contre') ? `<h4>Item de contre</h4><p>${esc(E.counterInfo(it))}</p>` : ''}
       ${ins ? `<h4>Mon avis (${esc(hero.name)})</h4><p>${esc(ins.verdict.text)} ${fmt(ins.share * 100, 1)} % des achats, ${fmt(ins.wr * 100, 1)} % de victoires${ins.reliable ? '' : ' (écart pas fiable)'}.${x && x.status.code !== 'ok' ? ' Attention : ' + esc(x.status.why) + '.' : ''}</p>` : ''}
       <div class="acts">${owned ? '<span class="note">Déjà dans ton build.</span>' : `<button class="btn buy" data-pick="${esc(cls)}" data-close-after="1">Je prends ${esc(it.name)}</button>`}</div>
     </div>`;

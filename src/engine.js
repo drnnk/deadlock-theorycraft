@@ -1033,6 +1033,31 @@
     return out.concat(offScore(item).filter((x) => !/non compté/.test(x)));
   }
 
+  // Héros qui jouent beaucoup en mêlée (part des âmes mises dans des items de mêlée par les joueurs).
+  const MELEE_ITEMS = new Set(['upgrade_melee_charge', 'upgrade_crushing_fists', 'upgrade_lifestrike_gauntlets', 'upgrade_boxing_glove', 'upgrade_spirit_snatch', 'upgrade_acolytes_glove']);
+  let meleeHeroesCache = null;
+  function meleeHeroes() {
+    if (meleeHeroesCache) return meleeHeroesCache;
+    const out = [];
+    const pop = G.popular;
+    if (pop && pop.windows) for (const h of G.heroes) {
+      let tot = 0, m = 0;
+      for (const w of pop.windows) { const hw = heroWindow(w, h.id); if (!hw) continue; for (const r of hw.rows) { const it = itemById(r.id); if (!it) continue; const v = (r.n || r.share) * it.cost; tot += v; if (MELEE_ITEMS.has(it.cls)) m += v; } }
+      if (tot && m / tot >= 0.1) out.push({ id: h.id, name: h.name, share: m / tot });
+    }
+    return (meleeHeroesCache = out.sort((a, b) => b.share - a.share));
+  }
+  // Items de contre : leur valeur dépend surtout de l'équipe d'en face.
+  function counterInfo(item) {
+    const names = () => meleeHeroes().map((h) => h.name).join(', ');
+    if (item.cls === 'upgrade_melee_rebuttal') return `Item de contre : la parade renvoie et soigne les coups de mêlée. Il vaut surtout contre les héros qui frappent au corps à corps (${names()}). Le calcul ne compte pas la parade : son classement ne veut pas dire grand-chose ici.`;
+    if (item.cls === 'upgrade_counterspell') return 'Item de contre : la parade bloque un sort ennemi. Il vaut surtout contre les héros à gros sorts. Le calcul ne compte pas la parade.';
+    if (Object.values(item.props).some((p) => p.sec === 'innate' && p.t === 'MELEE_RESIST' && p.v >= 15) && !PROCS[item.cls]?.melee) return `Sa résistance à la mêlée vaut surtout contre les héros qui frappent au corps à corps (${names()}).`;
+    const anti = Object.values(item.props).some((p) => /HEAL_AMP_RECEIVE/.test(p.t || '') && p.v < 0) || Object.keys(item.props).includes('HealAmpReceivePenaltyPercent');
+    if (anti) return 'Anti-soin : réduit les soins de la cible. Il vaut surtout contre les héros qui se soignent beaucoup ou les builds vol de vie. Le calcul ne compte pas encore cet effet.';
+    return null;
+  }
+
   // Avis sur les items : on croise ce que font les joueurs (achats, victoires) et ce que dit le calcul.
   function playerInsights(stateIn, ctxIn, minute = null) {
     const spent = (stateIn.items || []).reduce((a, cls) => a + (idx.itemByCls.get(cls)?.cost || 0), 0);
@@ -1067,13 +1092,61 @@
       else if (bad) v = { code: 'faible', label: 'Plutôt faible', text: `Ceux qui le prennent gagnent moins souvent (${pts} de moins que la moyenne).` };
       else if (good) v = { code: 'bon', label: 'Plutôt bon', text: `Ceux qui le prennent gagnent plus souvent (${pts} de plus que la moyenne).` };
       else v = { code: 'neutre', label: 'Neutre', text: 'Ceux qui le prennent ne gagnent ni plus ni moins que les autres.' };
+      const ctr = counterInfo(it);
+      if (ctr && (v.code === 'papier' || v.code === 'neutre' || v.code === 'faible' || v.code === 'bon')) v = { code: 'contre', label: 'Item de contre', text: ctr };
       return {
         item: it, n: r.n, share, wr: r.wr, delta: r.delta, reliable: r.reliable, sold: r.sold, pos, nModel, owned,
         dDps: m ? m.x.dDps : 0, dEhp: m ? m.x.dEhp : 0, story: m ? m.x.story : [], price: m ? m.x.price : it.cost,
-        summary: itemSummary(it), status: itemStatus(it), verdict: v,
+        summary: itemSummary(it), status: itemStatus(it), verdict: v, counter: ctr,
       };
     });
     return { rows, base: wr.base, nw };
+  }
+
+  // Même prix, autre choix : pour un item cher, que donneraient plusieurs items moins chers au même budget ?
+  // (meilleure combinaison trouvée pas à pas : le meilleur item moins cher, puis le meilleur qui va avec.)
+  function bundleAlternative(state, ctxIn, cls, rkIn) {
+    const it = idx.itemByCls.get(cls);
+    if (!it) return null;
+    const rk = rkIn || rank(state, ctxIn);
+    const c = rk.before.ctx;
+    const target = rk.list.find((x) => x.cls === cls);
+    if (!target) return null;
+    const budget = target.price;
+    const cheaper = rk.list.filter((x) => x.cls !== cls && x.price > 0 && x.price < budget && x.value > 0);
+    if (!cheaper.length) return null;
+    const free = c.maxSlots - (state.items || []).length;
+    const picked = [];
+    let left = budget, items = [...(state.items || [])];
+    let cur = rk.before;
+    for (let k = 0; k < 3 && left > 0; k++) {
+      const pool = cheaper.filter((x) => x.price <= left && !picked.some((p) => p.cls === x.cls) && !items.includes(x.cls)).sort((a, b) => b.value - a.value).slice(0, 12);
+      let best = null;
+      for (const x of pool) {
+        const { price, replaces } = priceFor(idx.itemByCls.get(x.cls), items);
+        if (price > left) continue;
+        const next = [...items.filter((y) => !replaces.includes(y)), x.cls];
+        if (next.length > c.maxSlots) continue;
+        const after = compute({ ...state, items: next, netWorth: rk.before.netWorth }, ctxIn);
+        const sc = score(cur, after, c.weight);
+        if (!best || sc.value > best.sc.value) best = { x, price, next, after, sc };
+      }
+      if (!best) break;
+      picked.push({ cls: best.x.cls, name: best.x.name, price: best.price });
+      items = best.next; left -= best.price; cur = best.after;
+    }
+    if (picked.length < 2) return null; // un seul item moins cher : rien à comparer
+    const total = score(rk.before, cur, c.weight);
+    const slotsUsed = items.length - (state.items || []).length;
+    return { items: picked, spent: budget - left, dDps: total.dDps, dEhp: total.dEhp, value: total.value, slots: slotsUsed, target: { dDps: target.dDps, dEhp: target.dEhp, value: target.value, slots: target.extraSlot }, better: total.value > target.value, free };
+  }
+  function bundleSentence(b, name) {
+    const p = (x) => `${x >= 0 ? '+' : ''}${Math.round(x * 100)} %`;
+    const list = b.items.map((x) => x.name).join(' + ');
+    const slots = b.slots > 1 ? `, mais ${b.slots} emplacements au lieu de ${b.target.slots || 1}` : '';
+    return b.better
+      ? { con: `Pour le même prix, ${list} rapportent plus au total (selon ta priorité dégâts/survie) : dégâts ${p(b.dDps)}, survie ${p(b.dEhp)} (contre ${p(b.target.dDps)} / ${p(b.target.dEhp)})${slots}.` }
+      : { pro: `Pour le même prix, il rapporte plus que ${b.items.length} items moins chers (meilleure combinaison : ${list}, dégâts ${p(b.dDps)}, survie ${p(b.dEhp)}).` };
   }
 
   // Atelier « item par item » : pour la prochaine étape, quelques options contrastées, avec pour chacune
@@ -1141,6 +1214,12 @@
       if (x.status.code === 'estime') cons.push('Effet calculé avec des hypothèses (à vérifier en jeu).');
       if (x.status.code === 'partiel') cons.push(it.active ? 'Son effet actif (à déclencher) n\'est pas compté.' : x.status.why + '.');
       if (x.extraSlot && free <= 3) cons.push(`Prend un emplacement (il en reste ${free}).`);
+      const ctr = counterInfo(it);
+      if (ctr) cons.push(ctr);
+      if (x.price >= 1600 && x.price > cheapest) {
+        const bd = bundleAlternative(state, ctxIn, x.cls, rk);
+        if (bd) { const t = bundleSentence(bd, x.name); if (t.con) cons.push(t.con); else pros.push(t.pro); x.bundle = bd; }
+      }
       if (it.active) {
         const nAct = owned.filter((c2) => idx.itemByCls.get(c2)?.active).length;
         if (nAct === 1) cons.push('Ce serait ton 2e objet actif : c\'est déjà beaucoup à gérer en combat (compté à 55 % d\'utilisation).');
@@ -1341,7 +1420,7 @@
 
   const api = {
     buildCode,
-    heroProfiles, popularFor, playerSlotShare, itemWinRates, playerInsights, itemSummary, buildPath, stepOptions, compareStyles, STYLES, autoDamageType,
+    heroProfiles, popularFor, playerSlotShare, itemWinRates, playerInsights, itemSummary, counterInfo, meleeHeroes, bundleAlternative, bundleSentence, buildPath, stepOptions, compareStyles, STYLES, autoDamageType,
     init, compute, stageFor, rank, sellOptions, coverage, itemStatus, priceFor, weaponCore, investBonus, heroLevel, targetFor,
     PRESETS, DISTANCES, TARGETS, AUTO_FIGHT, autoDists, ARCHETYPES, autoArchetype, DEFAULT_CTX, PROCS, UNITS_PER_M, RELOAD_EXTRA,
     get data() { return G; }, idx,
