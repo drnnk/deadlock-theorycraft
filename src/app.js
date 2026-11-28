@@ -1,0 +1,484 @@
+/* Interface de Deadlock Theorycraft. Dépend de DTEngine et des données intégrées (#game-data). */
+(function () {
+  'use strict';
+  const E = window.DTEngine;
+  const G = JSON.parse(document.getElementById('game-data').textContent);
+  E.init(G);
+
+  const $ = (sel, el = document) => el.querySelector(sel);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (n, d = 0) => (Number.isFinite(n) ? n.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d }) : '∞');
+  const pct = (x, d = 0) => `${x >= 0 ? '+' : ''}${fmt(x * 100, d)} %`;
+  const itemBy = (cls) => E.idx.itemByCls.get(cls);
+  const SLOT_FR = { weapon: 'Arme', vitality: 'Vitalité', spirit: 'Spirit' };
+  const STATUS_FR = { ok: 'calculé', util: 'utilitaire', partiel: 'partiel', non: 'non codé' };
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } },
+  };
+
+  // ---------------------------------------------------------------- état
+  const defaultHero = (G.heroes.find((h) => h.name === 'Haze') || G.heroes[0]).id;
+  const saved = store.get('dt-state', null);
+  const S = Object.assign({
+    heroId: defaultHero, items: [], souls: 800, abilityTiers: [0, 0, 0, 0], imbue: null,
+    ctx: { ...E.DEFAULT_CTX }, minute: 6, tab: 'buy', shopSlot: 'weapon', heroNW: 15000,
+  }, saved || {});
+  S.ctx = { ...E.DEFAULT_CTX, ...(S.ctx || {}) };
+  if (!E.idx.heroById.has(S.heroId)) S.heroId = defaultHero;
+  S.items = S.items.filter((c) => itemBy(c));
+  const ui = { open: null, shopQuery: '', heroQuery: '' };
+  const save = () => store.set('dt-state', S);
+
+  // ---------------------------------------------------------------- rendu principal
+  function render() {
+    save();
+    const hero = E.idx.heroById.get(S.heroId);
+    const r = E.compute(S, S.ctx);
+    renderSide(hero, r);
+    renderBoard(hero, r);
+  }
+
+  function itemIcon(it, size = 56) {
+    return `<div class="icon c-${it.slot}" style="width:${size}px;height:${size}px">${it.img ? `<img src="${esc(it.img)}" alt="" loading="lazy">` : ''}</div>`;
+  }
+
+  function renderSide(hero, r) {
+    const slots = [];
+    for (let k = 0; k < S.ctx.maxSlots; k++) {
+      const cls = S.items[k];
+      const it = cls && itemBy(cls);
+      slots.push(it
+        ? `<button class="slot filled c-${it.slot}" data-remove="${esc(cls)}" title="Retirer ${esc(it.name)}" aria-label="Retirer ${esc(it.name)}"><img src="${esc(it.img)}" alt=""><span class="x">✕</span></button>`
+        : `<button class="slot" data-open="shop" aria-label="Ajouter un item déjà possédé">+</button>`);
+    }
+    const inv = ['weapon', 'vitality', 'spirit'].map((s) => {
+      const v = r.invest[s];
+      const next = v.next ? v.next.gold_threshold : v.spent;
+      const unit = s === 'spirit' ? '' : ' %';
+      return `<div class="inv"><span>${SLOT_FR[s]}</span><div class="bar"><i class="c-${s}" style="width:${Math.min(100, v.spent / Math.max(1, next) * 100)}%"></i></div><span title="Bonus d'investissement">+${v.bonus}${unit}</span></div>`;
+    }).join('');
+    const abil = hero.abilities.map((a, k) => {
+      const t = S.abilityTiers[k] ?? 0;
+      return `<div class="ab ${S.imbue === k ? 'imbued' : ''}">
+        ${a.img ? `<img src="${esc(a.img)}" alt="">` : ''}
+        <div class="n">${esc(a.name)}</div>
+        <div class="pips" role="group" aria-label="Améliorations de ${esc(a.name)}">${[1, 2, 3].map((n) => `<button class="${t >= n ? 'on' : ''}" data-tier="${k}:${n}" aria-label="Palier ${n}"></button>`).join('')}</div>
+        <button class="imb" data-imbue="${k}">${S.imbue === k ? 'imprégné ✓' : 'imprégner'}</button>
+      </div>`;
+    }).join('');
+
+    const c = S.ctx;
+    const chip = (key, val, label, extra = '') => `<button class="chip ${c[key] === val ? 'on' : ''}" data-ctx="${key}" data-val="${esc(val)}">${label}${extra}</button>`;
+    const t = r.target;
+    $('#side').innerHTML = `
+      <section class="paper s-hero">
+        <div class="hero-card">
+          ${hero.img ? `<img src="${esc(hero.img)}" alt="">` : '<div></div>'}
+          <div>
+            <div class="hero-name">${esc(hero.name)}</div>
+            <div class="muted">Niveau ${r.level} · ${fmt(r.netWorth)} âmes au total</div>
+            <button class="btn small" data-open="hero" style="margin-top:6px">Changer de héros</button>
+          </div>
+        </div>
+        <label class="group" style="display:block"><div class="lbl">Âmes en poche</div>
+          <div class="souls"><input id="souls" type="number" inputmode="numeric" min="0" step="50" value="${S.souls}"><span class="tag"><i class="soul"></i> dispo</span></div>
+        </label>
+        <div class="quick">${[-500, 500, 1000, 3200].map((d) => `<button data-souls="${d}">${d > 0 ? '+' : ''}${d}</button>`).join('')}<button data-souls="reset">0</button></div>
+      </section>
+
+      <section class="paper s-build">
+        <h2>Ton build <span class="muted">(${S.items.length}/${S.ctx.maxSlots})</span></h2>
+        <div class="slots">${slots.join('')}</div>
+        <div class="invest">${inv}</div>
+        <div class="quick" style="margin-top:10px"><button data-open="shop">+ Ajouter un item possédé</button>${S.items.length ? '<button data-clear="1">Vider</button>' : ''}</div>
+      </section>
+
+      <section class="paper s-spells">
+        <h2>Sorts</h2>
+        <div class="abilities">${abil}</div>
+        <p class="note" style="margin:8px 0 0">Les ronds = améliorations achetées avec tes points de sort.</p>
+      </section>
+
+      <section class="paper s-ctx">
+        <h2>Hypothèses du combat</h2>
+        <div class="group"><div class="lbl">Durée</div><div class="chips">${Object.entries(E.PRESETS).map(([k, p]) => chip('preset', k, p.label, ` <small>${p.T} s</small>`)).join('')}</div></div>
+        <div class="group"><div class="lbl">Distance</div><div class="chips">${Object.entries(E.DISTANCES).map(([k, p]) => chip('distance', k, p.label, ` <small>${p.m} m</small>`)).join('')}</div></div>
+        <div class="group"><div class="lbl">Cible</div><div class="chips">${chip('target', 'auto', 'Auto')}${Object.entries(E.TARGETS).map(([k, p]) => chip('target', k, p.label)).join('')}</div>
+          <div class="note" style="margin-top:4px">${t.auto ? 'Auto : même nombre d\'âmes que toi. ' : ''}${fmt(t.hp)} PV · armure balles ${fmt(t.bulletRes * 100)} % · résistance spirit ${fmt(t.spiritRes * 100)} %${t.estimated ? ' (estimation)' : ''}</div></div>
+        <div class="group"><div class="lbl">Priorité</div>
+          <div class="range"><span>Dégâts</span><input type="range" id="weight" min="0" max="1" step="0.05" value="${c.weight}" aria-label="Priorité dégâts ou survie"><span>Survie</span></div>
+        </div>
+        <details class="adv"><summary>Réglages avancés</summary>
+          <div class="fields">
+            ${field('accuracy', 'Balles qui touchent (%)', 100)}
+            ${field('headshot', 'Tirs à la tête, parmi les balles qui touchent (%)', 100)}
+            ${field('hpAbove65', 'Temps passé au-dessus de 65 % de vie (%)', 100)}
+            ${field('hpBelow50', 'Temps passé sous 50 % de vie (%)', 100)}
+            ${field('enemyAbove50', 'Temps où la cible est au-dessus de 50 % (%)', 100)}
+            ${field('incomingBullet', 'Part des dégâts reçus en balles (%)', 100)}
+            ${field('soulsPerMin', 'Âmes gagnées par minute', 1)}
+            ${field('maxSlots', 'Emplacements d\'items', 1)}
+          </div>
+          <div class="group"><div class="lbl">Cible personnalisée</div>
+            <div class="fields">
+              <span>PV</span><input type="number" data-tgt="hp" value="${c.targetOverride ? c.targetOverride.hp : ''}" placeholder="${t.hp}">
+              <span>Armure balles (%)</span><input type="number" data-tgt="bulletRes" value="${c.targetOverride ? c.targetOverride.bulletRes * 100 : ''}" placeholder="${fmt(t.bulletRes * 100)}">
+              <span>Résistance spirit (%)</span><input type="number" data-tgt="spiritRes" value="${c.targetOverride ? c.targetOverride.spiritRes * 100 : ''}" placeholder="${fmt(t.spiritRes * 100)}">
+            </div>
+          </div>
+          <button class="btn small ghost" data-reset-ctx="1" style="margin-top:8px">Valeurs par défaut</button>
+        </details>
+      </section>`;
+  }
+  function field(key, label, mult) {
+    return `<label for="f-${key}">${label}</label><input id="f-${key}" type="number" data-field="${key}" data-mult="${mult}" value="${+(S.ctx[key] * mult).toFixed(2)}">`;
+  }
+
+  // ---------------------------------------------------------------- tableau
+  const TABS = [['buy', 'Acheter'], ['sell', 'Revendre'], ['spells', 'Sorts'], ['stats', 'Stats'], ['players', 'Joueurs'], ['heroes', 'Héros'], ['check', 'À vérifier']];
+  function renderBoard(hero, r) {
+    $('#tabs').innerHTML = TABS.map(([k, l]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}" role="tab" aria-selected="${S.tab === k}">${l}</button>`).join('');
+    const views = { buy: viewBuy, sell: viewSell, spells: viewSpells, stats: viewStats, players: viewPlayers, heroes: viewHeroes, check: viewCheck };
+    $('#view').innerHTML = (views[S.tab] || viewBuy)(hero, r);
+  }
+
+  function headSummary(r) {
+    return `<div class="summary">
+      <span class="pill">Dégâts en ${r.ctx.T} s : <b>${fmt(r.totals.total)}</b></span>
+      <span class="pill">DPS : <b>${fmt(r.totals.dps)}</b></span>
+      <span class="pill">Survie : <b>${fmt(r.totals.ehp)}</b> PV effectifs</span>
+      <span class="pill">Tue la cible en <b>${fmt(r.totals.ttk, 1)}</b> s</span>
+    </div>`;
+  }
+
+  let lastRank = null;
+  function viewBuy(hero, r) {
+    const rk = E.rank(S, S.ctx);
+    lastRank = rk;
+    const now = rk.list.filter((x) => x.affordable && x.fits);
+    const later = rk.list.filter((x) => !x.affordable && x.fits).sort((a, b) => b.perK - a.perK).slice(0, 12);
+    const modeTxt = rk.mode === 'slot'
+      ? `Plus que ${rk.free} emplacement(s) libre(s) : classement par <b>gain par emplacement</b>.`
+      : 'Classement par <b>gain pour 1000 âmes</b>.';
+    const maxV = Math.max(0.0001, ...rk.list.slice(0, 30).map((x) => Math.max(Math.abs(x.dDps), Math.abs(x.dEhp))));
+    const row = (x, k, isLater) => {
+      const it = itemBy(x.cls);
+      const disc = x.price < x.cost;
+      return `<div class="row ${isLater ? 'later' : ''}" data-row="${esc(x.cls)}">
+        <div class="pos">${k + 1}</div>
+        ${itemIcon(it)}
+        <div>
+          <div class="name">${esc(x.name)}</div>
+          <div class="sub">
+            <span class="tag">${disc ? `<s>${fmt(x.cost)}</s> ` : ''}${fmt(x.price)}</span>
+            <span class="badge ${x.status.code}" title="${esc(x.status.why)}">${STATUS_FR[x.status.code]}</span>
+            ${it.active ? '<span class="badge active">actif</span>' : ''}
+            ${x.replaces.length ? `<span>remplace ${esc(x.replaces.map((c) => itemBy(c).name).join(', '))}</span>` : ''}
+            ${isLater ? `<span>dans ~${fmt(x.wait, 1)} min</span>` : ''}
+          </div>
+          <div class="gains">
+            <span>Dégâts ${pct(x.dDps, 1)}</span><div class="bar"><i class="c-weapon" style="width:${Math.max(0, x.dDps) / maxV * 100}%"></i></div>
+            <span>Survie ${pct(x.dEhp, 1)}</span><div class="bar"><i class="c-vitality" style="width:${Math.max(0, x.dEhp) / maxV * 100}%"></i></div>
+          </div>
+        </div>
+        <div class="score"><b>${fmt((rk.mode === 'slot' ? x.value : x.perK) * 100, 1)}</b><small>${rk.mode === 'slot' ? 'score' : 'score / 1000 âmes'}</small></div>
+        ${ui.open === x.cls ? whyBlock(x) : ''}
+      </div>`;
+    };
+    return `
+      <div class="board-head"><div class="title-strip">QUOI ACHETER<small>CLASSEMENT PAR ÂME DÉPENSÉE</small></div>${headSummary(r)}</div>
+      <p class="note">${modeTxt} Score = ${fmt(S.ctx.weight * 100)} % dégâts + ${fmt((1 - S.ctx.weight) * 100)} % survie. Clique une ligne pour voir le détail.</p>
+      <div class="section-title"><span class="tag"><i class="soul"></i> ${fmt(S.souls)}</span><span class="t">Achetable maintenant</span><hr></div>
+      <div class="rank">${now.length ? now.slice(0, 25).map((x, k) => row(x, k, false)).join('') : '<p class="note">Rien d\'achetable avec tes âmes actuelles.</p>'}</div>
+      <div class="section-title"><span class="t">Plus tard (à ${fmt(S.ctx.soulsPerMin)} âmes/min)</span><hr></div>
+      <div class="rank">${later.map((x, k) => row(x, k, true)).join('')}</div>`;
+  }
+
+  function whyBlock(x) {
+    const it = itemBy(x.cls);
+    const proc = E.PROCS[x.cls];
+    const reasons = x.reasons.length ? x.reasons : ['Aucun effet chiffré sur les dégâts ou la survie dans ce contexte.'];
+    return `<div class="why">
+      <ul>${reasons.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+      ${proc && proc.note ? `<p class="note" style="margin:6px 0 0">Effet : ${esc(proc.note)}</p>` : ''}
+      ${x.status.code !== 'ok' ? `<p class="note" style="margin:4px 0 0">⚠ ${esc(x.status.why)}.</p>` : ''}
+      ${(it.text || []).map((t) => `<p class="note" style="margin:4px 0 0"><b>${t.type === 'active' ? 'Actif' : 'Passif'} (jeu) :</b> ${esc(t.text)}</p>`).join('')}
+      <div class="acts">
+        <button class="btn small buy" data-buy="${esc(x.cls)}">Acheter (−${fmt(x.price)} âmes)</button>
+        <button class="btn small ghost" data-own="${esc(x.cls)}">Je l'ai déjà</button>
+      </div>
+    </div>`;
+  }
+
+  function viewSell(hero, r) {
+    if (!S.items.length) return '<div class="title-strip">REVENDRE<small>VENDRE POUR MIEUX ACHETER</small></div><p class="note">Ajoute d\'abord les items que tu possèdes.</p>';
+    const opts = E.sellOptions(S, S.ctx, 12);
+    return `<div class="board-head"><div class="title-strip">REVENDRE<small>50 % REMBOURSÉS · 100 % DANS LA ZONE DU SHOP</small></div>${headSummary(r)}</div>
+      <p class="note">Revendre rend la moitié du prix (le prix entier si tu revends sans avoir quitté le shop) et retire l'item de ton bonus d'investissement. Une amélioration (chaîne d'items) ne fait rien perdre : elle est toujours proposée dans « Acheter » avec son prix réduit.</p>
+      ${opts.length ? `<div class="rank">${opts.map((o) => `<div class="row">
+        <div class="pos">↻</div>
+        ${itemIcon(itemBy(o.sell), 48)}
+        <div><div class="name">Vendre ${esc(o.sellName)} → acheter ${esc(o.buyName)}</div>
+          <div class="sub"><span>+${fmt(o.refund)} rendues, ${fmt(o.lost)} perdues</span><span class="tag">${fmt(o.price)}</span></div>
+          <div class="sub">Dégâts ${pct(o.dDps, 1)} · Survie ${pct(o.dEhp, 1)}</div></div>
+        <div class="score"><b>${fmt(o.value * 100, 1)}</b><small>gain net</small></div>
+      </div>`).join('')}</div>` : '<p class="note">Aucune revente rentable avec tes âmes actuelles.</p>'}`;
+  }
+
+  function viewSpells(hero, r) {
+    const rk = lastRank && lastRank.before.hero.id === hero.id ? lastRank : E.rank(S, S.ctx);
+    const cards = r.abilities.map((a, k) => {
+      const best = rk.list.filter((x) => x.affordable || x.wait < 6)
+        .map((x) => ({ x, d: x.abilityDelta[k].before > 0 ? x.abilityDelta[k].after / x.abilityDelta[k].before - 1 : 0 }))
+        .filter((o) => o.d > 0.005).sort((a2, b2) => b2.d / Math.max(1, b2.x.price) - a2.d / Math.max(1, a2.x.price)).slice(0, 4);
+      return `<div class="card">
+        <div class="mini">${a.img ? `<img src="${esc(a.img)}" alt="" style="background:var(--label);border-radius:50%;padding:3px">` : ''}<h3 style="margin:0">${esc(a.name)}${a.isUlt ? ' (ultime)' : ''}</h3></div>
+        ${a.lines.length ? a.lines.map((l) => `<div class="stat"><span>${esc(l.label)}${l.perSec ? ' /s' : ''}</span><b>${fmt(l.value, 1)} <small class="muted">(${fmt(l.base, 1)}${l.scale ? ` + ${l.scale} × ${fmt(a.spirit, 0)} spirit` : ''})</small></b></div>`).join('') : '<p class="note">Pas de dégâts directs détectés (sort utilitaire ou règles spéciales).</p>'}
+        <div class="stat"><span>Dégâts par lancer</span><b>${fmt(a.perCast)}</b></div>
+        <div class="stat"><span>Recharge</span><b>${a.cd ? `${fmt(a.cdEff, 1)} s${a.cdr ? ` (−${fmt(a.cdr * 100)} %)` : ''}` : '—'}</b></div>
+        <div class="stat"><span>Lancers en ${r.ctx.T} s</span><b>${a.casts}${a.charges > 1 ? ` (${a.charges} charges)` : ''}</b></div>
+        <div class="stat"><span>Total</span><b>${fmt(a.raw)}</b></div>
+        ${best.length ? `<p class="note" style="margin:8px 0 2px"><b>Meilleurs achats pour ce sort :</b></p>${best.map((o) => `<div class="stat"><span>${esc(o.x.name)} <small class="muted">${fmt(o.x.price)}</small></span><b class="up">${pct(o.d)}</b></div>`).join('')}` : ''}
+      </div>`;
+    }).join('');
+    return `<div class="board-head"><div class="title-strip">SORTS<small>DÉGÂTS PAR SORT ET POURQUOI</small></div>${headSummary(r)}</div>
+      <p class="note">Modèle générique : dégâts de base + bonus × puissance spirituelle, temps de recharge, charges, durée. Les sorts aux règles spéciales (zones, cumuls, % de PV) peuvent être sous-estimés : à vérifier en sandbox.</p>
+      <div class="grid2">${cards}</div>`;
+  }
+
+  function viewStats(hero, r) {
+    const s = r.stats;
+    const row = (l, v) => `<div class="stat"><span>${l}</span><b>${v}</b></div>`;
+    return `<div class="board-head"><div class="title-strip">STATS FINALES<small>${esc(hero.name.toUpperCase())} · NIVEAU ${r.level}</small></div>${headSummary(r)}</div>
+      <div class="grid2">
+        <div class="card"><h3>Arme</h3>
+          ${row('Dégâts par balle', `${fmt(s.perBullet, 2)} (base ${fmt(s.baseBullet, 2)})`)}
+          ${row('Bonus de dégâts d\'arme', pct(s.weaponPct))}
+          ${row('Cadence', pct(s.fireRatePct))}
+          ${row('Chargeur', `${s.clip} balles`)}
+          ${row('Rechargement', `${fmt(s.reload, 2)} s`)}
+          ${row('Temps pour vider le chargeur', `${fmt(s.magTime, 2)} s`)}
+          ${row('DPS en rafale (100 % touché)', fmt(s.burstDps, 1))}
+          ${row('DPS soutenu (avec rechargement)', fmt(s.sustainedDps, 1))}
+          ${row(`Baisse avec la distance (${r.ctx.distM} m)`, `× ${fmt(s.falloff, 2)}`)}
+          ${row('Multiplicateur tir à la tête', `× ${fmt(s.crit, 2)}`)}
+        </div>
+        <div class="card"><h3>Survie</h3>
+          ${row('PV max', fmt(s.maxHp))}
+          ${row('Résistance balles', `${fmt(s.bulletRes * 100, 1)} %`)}
+          ${row('Résistance spirit', `${fmt(s.spiritRes * 100, 1)} %`)}
+          ${row('Régénération', `${fmt(s.regen, 1)} PV/s`)}
+          ${row('Vol de vie balles', `${fmt(s.bulletLs * 100)} %`)}
+          ${row('Vol de vie spirit', `${fmt(s.spiritLs * 100)} %`)}
+          ${row(`Soins pendant ${r.ctx.T} s`, fmt(r.totals.heal))}
+          ${row('Barrières', fmt(r.totals.barrier))}
+          ${row('PV effectifs sur le combat', fmt(r.totals.ehp))}
+          ${s.enemyDmgReduction ? row('Dégâts de la cible réduits', `${fmt(s.enemyDmgReduction * 100)} %`) : ''}
+        </div>
+        <div class="card"><h3>Spirit et sorts</h3>
+          ${row('Puissance spirituelle', fmt(s.spirit, 1))}
+          ${row('Réduction de temps de recharge', `${fmt(s.cdr * 100, 1)} %`)}
+          ${row('Durée des sorts', pct(s.durationPct))}
+          ${row('Amplification spirit (moyenne)', pct(s.spiritAmp))}
+          ${row('Armure balles de la cible réduite', `${fmt(s.bulletShred * 100, 1)} %`)}
+          ${row('Résistance spirit de la cible réduite', `${fmt(s.spiritShred * 100, 1)} %`)}
+        </div>
+        <div class="card"><h3>Dégâts sur ${r.ctx.T} s</h3>
+          ${row('Arme', fmt(r.totals.weapon))}
+          ${row('Sorts', fmt(r.totals.abilities))}
+          ${r.procs.filter((p) => p.bullet + p.spirit > 0.5).map((p) => row(esc(p.name), fmt(p.bullet + p.spirit))).join('')}
+          ${row('<b>Total</b>', fmt(r.totals.total))}
+          ${row('Déplacement', `${s.moveSpeed ? '+' + fmt(s.moveSpeed, 2) + ' m/s' : '—'}`)}
+          ${row('Endurance', s.stamina ? '+' + s.stamina : '—')}
+        </div>
+      </div>`;
+  }
+
+  function viewPlayers(hero, r) {
+    const list = E.popularFor(hero.id, S.minute);
+    const rk = lastRank && lastRank.before.hero.id === hero.id ? lastRank : E.rank(S, S.ctx);
+    const pos = new Map(rk.list.map((x, k) => [x.cls, k + 1]));
+    const pop = G.popular;
+    const w = list[0] && list[0].window;
+    const maxShare = Math.max(0.01, ...list.map((x) => x.share));
+    const share = E.playerSlotShare(hero.id);
+    return `<div class="board-head"><div class="title-strip">CE QUE FONT LES JOUEURS<small>${esc(hero.name.toUpperCase())}</small></div></div>
+      <div class="group"><div class="lbl">Minute de jeu</div><div class="chips">${[2, 5, 9, 15, 25, 35].map((m) => `<button class="chip ${S.minute === m ? 'on' : ''}" data-minute="${m}">${m} min</button>`).join('')}</div></div>
+      ${pop ? `<p class="note">Items les plus achetés ${w ? `entre ${Math.round(w.from / 60)} et ${Math.round(w.to / 60)} min` : ''} sur les ${pop.days} derniers jours (source : deadlock-api.com, mise à jour ${new Date(pop.fetched_at).toLocaleDateString('fr-FR')}). « Notre rang » = place dans le classement de l'outil pour ton build actuel.</p>` : '<p class="note">Statistiques indisponibles.</p>'}
+      ${share ? `<p class="note">Où les joueurs mettent leurs âmes sur ${esc(hero.name)} : arme ${fmt(share.weapon * 100)} %, vitalité ${fmt(share.vitality * 100)} %, spirit ${fmt(share.spirit * 100)} %.</p>` : ''}
+      <div class="scroll"><table class="t"><thead><tr><th>Item</th><th>Part des achats</th><th class="n">Victoires</th><th class="n">Revendu</th><th class="n">Notre rang</th></tr></thead><tbody>
+      ${list.map((x) => `<tr><td><div class="mini">${x.item.img ? `<img class="c-${x.item.slot}" src="${esc(x.item.img)}" alt="">` : ''}${esc(x.item.name)} <small class="muted">${fmt(x.item.cost)}</small></div></td>
+        <td><div class="bar" style="min-width:80px"><i class="c-${x.item.slot}" style="width:${x.share / maxShare * 100}%"></i></div><small>${fmt(x.share * 100, 1)} %</small></td>
+        <td class="n">${fmt(x.wr * 100, 1)} %</td><td class="n">${fmt(x.sold * 100)} %</td><td class="n">${pos.get(x.item.cls) || (S.items.includes(x.item.cls) ? 'possédé' : '—')}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }
+
+  let profilesCache = null;
+  function viewHeroes() {
+    const nw = S.heroNW;
+    if (!profilesCache || profilesCache.nw !== nw) profilesCache = { nw, rows: E.heroProfiles(nw, S.ctx) };
+    const rows = profilesCache.rows.slice().sort((a, b) => a.name.localeCompare(b.name));
+    return `<div class="board-head"><div class="title-strip">PROFILS DES HÉROS<small>SANS ITEM · TEAMFIGHT 12 S</small></div></div>
+      <div class="group"><div class="lbl">Moment de la partie</div><div class="chips">${[5000, 15000, 30000, 45000].map((v) => `<button class="chip ${nw === v ? 'on' : ''}" data-heronw="${v}">${fmt(v)} âmes</button>`).join('')}</div></div>
+      <p class="note"><b>Style</b> : compare le gain de +40 spirit à celui de +30 % de dégâts d'arme (modèle générique des sorts). <b>Solidité</b> : PV du héros comparés aux autres et part de vitalité achetée par les joueurs. <b>Joueurs</b> : où les joueurs mettent réellement leurs âmes (A/V/S = arme/vitalité/spirit).</p>
+      <div class="scroll"><table class="t"><thead><tr><th>Héros</th><th>Rôle</th><th>Style</th><th class="n">PV</th><th class="n">DPS arme</th><th class="n">Sorts / lancer</th><th class="n">+40 spirit</th><th class="n">+30 % arme</th><th>Joueurs A/V/S</th></tr></thead><tbody>
+      ${rows.map((h) => `<tr><td><button class="btn small ghost" data-hero="${h.id}" style="border:0;padding:0"><span class="mini">${h.img ? `<img src="${esc(h.img)}" alt="">` : ''}${esc(h.name)}</span></button></td>
+        <td>${esc(h.role)}</td><td>${esc(h.style)}</td><td class="n">${fmt(h.hp)}</td><td class="n">${fmt(h.weaponDps, 1)}</td><td class="n">${fmt(h.abilityBurst)}</td>
+        <td class="n">${pct(h.spiritGain)}</td><td class="n">${pct(h.weaponGain)}</td>
+        <td>${h.players ? `${fmt(h.players.weapon * 100)}/${fmt(h.players.vitality * 100)}/${fmt(h.players.spirit * 100)}` : '—'}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }
+
+  const CHECKS = [
+    ['Délai de rechargement', 'Vider le chargeur de Haze sans item, chronométrer du dernier tir au premier tir suivant. Le modèle suppose rechargement affiché + 0,25 s.'],
+    ['Distances', 'Avec Haze, noter la distance (m) où les dégâts par balle commencent à baisser. Le modèle suppose 20 m (787 unités ÷ 39,37).'],
+    ['Prix d\'une amélioration', 'Avec High-Velocity Rounds en poche, noter le prix affiché d\'Opening Rounds. Le modèle suppose 1600 − 800 = 800.'],
+    ['Investissement après amélioration', 'Après High-Velocity → Opening Rounds, noter le bonus d\'arme affiché. Le modèle compte 1600 âmes investies.'],
+    ['Empilement des résistances', 'Acheter deux items de résistance balles, noter le total affiché. Le modèle suppose 1 − (1 − a)(1 − b).'],
+    ['Réduction de résistance', 'Toxic/Shredder sur une cible du sandbox : noter les dégâts par balle avant/après.'],
+    ['Toxic Bullets', 'Compter les balles avant le déclenchement et les dégâts du poison sur une cible aux PV connus.'],
+    ['Tesla Bullets', 'Dégâts d\'un éclair sur la cible, avec 0 et 50 spirit.'],
+    ['Investissement vitalité', 'Acheter Extra Health (800) : noter les PV avant/après. Le modèle suppose +210 PV et +9 % de PV de base.'],
+    ['Puissance spirituelle par niveau', 'Noter la puissance spirituelle affichée sans item au niveau 10. Le modèle suppose +0,5 par niveau.'],
+  ];
+  function viewCheck() {
+    const cov = E.coverage();
+    const items = G.items.filter((i) => !i.legendary).map((i) => ({ i, st: E.itemStatus(i) })).filter((x) => x.st.code !== 'ok');
+    return `<div class="board-head"><div class="title-strip">À VÉRIFIER<small>SANDBOX DU JEU</small></div></div>
+      <p class="note">Items achetables : ${cov.total}. Effets calculés : ${cov.ok}. Utilitaires (pas de dégâts ni de survie) : ${cov.util}. Partiels : ${cov.partiel}. Non codés : ${cov.non}. Les items légendaires (9999) sont exclus.</p>
+      <div class="card"><h3>Mesures à faire en sandbox</h3><ol>${CHECKS.map(([t, d]) => `<li><b>${esc(t)}</b> : ${esc(d)}</li>`).join('')}</ol>
+      <p class="note">Envoie les chiffres relevés : ils deviennent des tests automatiques.</p></div>
+      <div class="card" style="margin-top:12px"><h3>Items partiels ou utilitaires</h3>
+        <div class="scroll"><table class="t"><tbody>${items.map(({ i, st }) => `<tr><td><div class="mini"><img class="c-${i.slot}" src="${esc(i.img)}" alt="">${esc(i.name)}</div></td><td><span class="badge ${st.code}">${STATUS_FR[st.code]}</span></td><td>${esc(st.why)}</td></tr>`).join('')}</tbody></table></div></div>`;
+  }
+
+  // ---------------------------------------------------------------- fenêtres
+  function openShop() {
+    const d = $('#dlg');
+    const q = ui.shopQuery.trim().toLowerCase();
+    const list = G.items.filter((i) => !i.legendary && (q ? i.name.toLowerCase().includes(q) : i.slot === S.shopSlot));
+    const tiers = [[1, 800], [2, 1600], [3, 3200], [4, 6400]];
+    const card = (i) => `<button class="icard ${i.slot} ${S.items.includes(i.cls) ? 'owned' : ''}" data-toggle="${esc(i.cls)}" title="${esc(i.name)}">
+      ${i.img ? `<img src="${esc(i.img)}" alt="" loading="lazy">` : ''}${i.active ? '<span class="act">ACTIF</span>' : ''}<span class="nm">${esc(i.name)}</span></button>`;
+    d.innerHTML = `<div class="paper">
+      <div class="dlg-head">
+        <div class="title-strip" style="font-size:20px">LA BOUTIQUE<small>ITEMS POSSÉDÉS</small></div>
+        <div class="shop-tabs">${['weapon', 'vitality', 'spirit'].map((s) => `<button class="${s} ${S.shopSlot === s && !q ? 'on' : ''}" data-shopslot="${s}">${SLOT_FR[s]}</button>`).join('')}</div>
+        <input type="search" id="shopq" placeholder="Chercher un item…" value="${esc(ui.shopQuery)}" aria-label="Chercher un item">
+        <button class="btn" data-close="1">Fermer</button>
+      </div>
+      <p class="note" style="margin:0 0 10px">Clique un item pour l'ajouter ou le retirer de ton build (sans toucher à tes âmes). ${S.items.length}/${S.ctx.maxSlots} emplacements.</p>
+      <div class="tiers">${tiers.map(([t, price]) => {
+        const items = list.filter((i) => i.tier === t);
+        if (!items.length) return '';
+        return `<div class="tier t${t}"><span class="tag"><i class="soul"></i> ${price}</span><span class="tlabel">TIER ${t}</span><div class="cards">${items.map(card).join('')}</div></div>`;
+      }).join('')}</div></div>`;
+    if (!d.open) d.showModal();
+    const inp = $('#shopq');
+    if (ui.focusShop) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); ui.focusShop = false; }
+  }
+  function openHeroes() {
+    const d = $('#dlg');
+    const q = ui.heroQuery.trim().toLowerCase();
+    d.innerHTML = `<div class="paper">
+      <div class="dlg-head"><div class="title-strip" style="font-size:20px">HÉROS</div>
+        <input type="search" id="heroq" placeholder="Chercher…" value="${esc(ui.heroQuery)}" aria-label="Chercher un héros"><button class="btn" data-close="1">Fermer</button></div>
+      <div class="heroes">${G.heroes.filter((h) => !q || h.name.toLowerCase().includes(q)).map((h) => `<button class="hcard ${h.id === S.heroId ? 'on' : ''}" data-hero="${h.id}">${h.img ? `<img src="${esc(h.img)}" alt="" loading="lazy">` : ''}<span>${esc(h.name)}</span></button>`).join('')}</div></div>`;
+    if (!d.open) d.showModal();
+    if (ui.focusHero) { const i = $('#heroq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); ui.focusHero = false; }
+  }
+  let dlgKind = null;
+  const refreshDialog = () => { if (dlgKind === 'shop') openShop(); else if (dlgKind === 'hero') openHeroes(); };
+
+  // ---------------------------------------------------------------- actions
+  function setHero(id) {
+    if (S.heroId !== id) { S.heroId = id; S.abilityTiers = [0, 0, 0, 0]; S.imbue = null; }
+  }
+  function addItem(cls) {
+    const it = itemBy(cls);
+    if (!it || S.items.includes(cls)) return false;
+    const { replaces } = E.priceFor(it, S.items);
+    const next = S.items.filter((c) => !replaces.includes(c));
+    if (next.length >= S.ctx.maxSlots) { alert('Plus d\'emplacement libre : retire ou revends un item.'); return false; }
+    S.items = [...next, cls];
+    return true;
+  }
+
+  document.addEventListener('click', (ev) => {
+    const t = ev.target.closest('button, .row');
+    if (!t) return;
+    const d = t.dataset;
+    if (d.tab) { S.tab = d.tab; ui.open = null; render(); return; }
+    if (d.open === 'shop') { dlgKind = 'shop'; ui.focusShop = true; openShop(); return; }
+    if (d.open === 'hero') { dlgKind = 'hero'; ui.focusHero = true; openHeroes(); return; }
+    if (d.close) { $('#dlg').close(); return; }
+    if (d.shopslot) { S.shopSlot = d.shopslot; ui.shopQuery = ''; openShop(); return; }
+    if (d.toggle) {
+      if (S.items.includes(d.toggle)) S.items = S.items.filter((c) => c !== d.toggle); else addItem(d.toggle);
+      render(); openShop(); return;
+    }
+    if (d.hero) { setHero(+d.hero); if ($('#dlg').open) $('#dlg').close(); profilesCache = profilesCache; render(); return; }
+    if (d.remove) { S.items = S.items.filter((c) => c !== d.remove); render(); return; }
+    if (d.clear) { S.items = []; render(); return; }
+    if (d.souls) { S.souls = d.souls === 'reset' ? 0 : Math.max(0, S.souls + +d.souls); render(); return; }
+    if (d.tier) { const [k, n] = d.tier.split(':').map(Number); S.abilityTiers[k] = (S.abilityTiers[k] ?? 0) === n ? n - 1 : n; render(); return; }
+    if (d.imbue !== undefined) { const k = +d.imbue; S.imbue = S.imbue === k ? null : k; render(); return; }
+    if (d.ctx) { S.ctx[d.ctx] = d.val; profilesCache = null; render(); return; }
+    if (d.resetCtx) { S.ctx = { ...E.DEFAULT_CTX }; profilesCache = null; render(); return; }
+    if (d.minute) { S.minute = +d.minute; render(); return; }
+    if (d.heronw) { S.heroNW = +d.heronw; render(); return; }
+    if (d.buy) {
+      const it = itemBy(d.buy);
+      const { price } = E.priceFor(it, S.items);
+      if (addItem(d.buy)) { S.souls = Math.max(0, S.souls - price); ui.open = null; }
+      render(); return;
+    }
+    if (d.own) { if (addItem(d.own)) ui.open = null; render(); return; }
+    if (d.row !== undefined && t.classList.contains('row')) {
+      if (ev.target.closest('.why')) return;
+      ui.open = ui.open === d.row ? null : d.row; render(); return;
+    }
+  });
+  document.addEventListener('change', (ev) => {
+    const t = ev.target;
+    if (t.id === 'souls') { S.souls = Math.max(0, Math.round(+t.value || 0)); render(); }
+    if (t.dataset.field) { const v = +t.value / +t.dataset.mult; if (Number.isFinite(v)) { S.ctx[t.dataset.field] = t.dataset.field === 'maxSlots' ? Math.max(1, Math.round(v)) : Math.max(0, v); profilesCache = null; render(); } }
+    if (t.dataset.tgt) {
+      const o = S.ctx.targetOverride || {};
+      const tgt = E.targetFor(S.ctx, S.souls);
+      const v = t.value === '' ? null : +t.value;
+      o[t.dataset.tgt] = v === null ? null : (t.dataset.tgt === 'hp' ? v : v / 100);
+      const full = { hp: o.hp ?? tgt.hp, bulletRes: o.bulletRes ?? tgt.bulletRes, spiritRes: o.spiritRes ?? tgt.spiritRes };
+      S.ctx.targetOverride = (o.hp == null && o.bulletRes == null && o.spiritRes == null) ? null : full;
+      render();
+    }
+  });
+  document.addEventListener('input', (ev) => {
+    const t = ev.target;
+    if (t.id === 'weight') { S.ctx.weight = +t.value; clearTimeout(ui.wt); ui.wt = setTimeout(render, 120); }
+    if (t.id === 'shopq') { ui.shopQuery = t.value; ui.focusShop = true; openShop(); }
+    if (t.id === 'heroq') { ui.heroQuery = t.value; ui.focusHero = true; openHeroes(); }
+  });
+  $('#dlg').addEventListener('close', () => { dlgKind = null; });
+
+  // ---------------------------------------------------------------- patch : bandeaux
+  function patchInfo() {
+    const m = G.meta;
+    const d = m.patch ? new Date(m.patch.date).toLocaleDateString('fr-FR') : '';
+    $('#patch').innerHTML = `Données : <b>${esc(m.patch ? m.patch.title : 'version ' + m.client_version)}</b>${d ? ` (${d})` : ''} · version ${m.client_version}${m.patch ? ` · <a href="${esc(m.patch.link)}" target="_blank" rel="noopener">notes officielles</a>` : ''}`;
+    const seen = store.get('dt-seen-version', null);
+    const banners = [];
+    if (seen && seen !== m.client_version) banners.push(`<div class="banner ok">Nouveau patch intégré : ${esc(m.patch ? m.patch.title : '')}. Les données sont à jour.</div>`);
+    store.set('dt-seen-version', m.client_version);
+    $('#banners').innerHTML = banners.join('');
+    fetch('https://api.deadlock-api.com/v1/assets/steam-info').then((r) => (r.ok ? r.json() : null)).then((info) => {
+      if (info && info.client_version > m.client_version) {
+        $('#banners').insertAdjacentHTML('beforeend', `<div class="banner">Nouveau patch détecté (version ${info.client_version}). Mise à jour automatique des données en cours, d'ici une heure environ.</div>`);
+      }
+    }).catch(() => {});
+  }
+
+  patchInfo();
+  render();
+})();

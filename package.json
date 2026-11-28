@@ -1,0 +1,10 @@
+{
+  "name": "deadlock-theorycraft",
+  "private": true,
+  "description": "Quel item acheter maintenant dans Deadlock : classement par âme dépensée.",
+  "scripts": {
+    "update": "node scripts/update-data.mjs && node scripts/update-popular.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/engine.test.mjs"
+  }
+}

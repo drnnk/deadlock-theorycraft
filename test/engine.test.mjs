@@ -1,0 +1,89 @@
+// Tests du moteur : s'ils échouent après une mise à jour des données, la publication est bloquée.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const E = require('../src/engine.js');
+const G = require('../data/game.json');
+E.init(G);
+const heroId = (name) => G.heroes.find((h) => h.name === name).id;
+
+test('les données ont la forme attendue', () => {
+  assert.ok(G.heroes.length >= 30);
+  assert.ok(G.items.filter((i) => !i.legendary).length >= 120);
+  assert.ok(G.costBonuses.weapon.length > 3);
+});
+
+test('DPS sans item = chiffres de l\'API (armes sans rafale, ±1 %)', () => {
+  for (const h of G.heroes) {
+    const w = h.weapon;
+    const c = E.weaponCore(w, 0, 0, 0, 0);
+    const dps = c.ammoPerSec * c.pellets * w.bullet_damage;
+    assert.ok(Math.abs(dps / w.damage_per_second - 1) < 0.01, `${h.name} rafale ${dps} vs ${w.damage_per_second}`);
+    if ((w.burst_shot_count || 1) === 1) {
+      const sus = c.clip * c.pellets * w.bullet_damage / (c.magTime + c.reload);
+      assert.ok(Math.abs(sus / w.damage_per_second_with_reload - 1) < 0.01, `${h.name} soutenu ${sus} vs ${w.damage_per_second_with_reload}`);
+    }
+  }
+});
+
+test('armes à rafale : soutenu à ±5 % de l\'API', () => {
+  for (const h of G.heroes.filter((x) => (x.weapon.burst_shot_count || 1) > 1)) {
+    const w = h.weapon; const c = E.weaponCore(w, 0, 0, 0, 0);
+    const sus = c.clip * c.pellets * w.bullet_damage / (c.magTime + c.reload);
+    assert.ok(Math.abs(sus / w.damage_per_second_with_reload - 1) < 0.05, h.name);
+  }
+});
+
+test('bonus d\'investissement : paliers', () => {
+  assert.equal(E.investBonus('weapon', 0).bonus, 0);
+  assert.equal(E.investBonus('weapon', 800).bonus, G.costBonuses.weapon[0].bonus);
+  assert.equal(E.investBonus('weapon', 1599).bonus, G.costBonuses.weapon[0].bonus);
+});
+
+test('chaque héros se calcule sans erreur ni NaN, avec et sans items', () => {
+  const some = G.items.filter((i) => !i.legendary).slice(0, 40).map((i) => i.cls);
+  for (const h of G.heroes) {
+    for (const items of [[], some.slice(0, 12), some.slice(20, 32)]) {
+      const r = E.compute({ heroId: h.id, items, souls: 3000, abilityTiers: [1, 1, 1, 1] }, {});
+      for (const [k, v] of Object.entries(r.totals)) assert.ok(Number.isFinite(v) || k === 'ttk', `${h.name} ${k}=${v}`);
+    }
+  }
+});
+
+test('Extra Health augmente la survie, pas les dégâts', () => {
+  const s = { heroId: heroId('Haze'), items: [], souls: 800 };
+  const rk = E.rank(s, {});
+  const eh = rk.list.find((x) => x.cls === 'upgrade_health');
+  assert.ok(eh, 'Extra Health présent');
+  assert.ok(eh.dEhp > 0.1);
+  assert.equal(Math.round(eh.dDps * 1000), 0);
+});
+
+test('acheter ne change pas le niveau du héros dans le classement', () => {
+  const s = { heroId: heroId('Haze'), items: [], souls: 800 };
+  const before = E.compute(s, {});
+  const after = E.compute({ ...s, items: ['upgrade_cooldown_reduction'], netWorth: before.netWorth }, {});
+  assert.equal(after.level, before.level);
+});
+
+test('amélioration : prix réduit du composant possédé', () => {
+  const up = G.items.find((i) => i.components.length === 1 && !i.legendary);
+  const comp = E.idx.itemByCls.get(up.components[0]);
+  const p = E.priceFor(up, [comp.cls]);
+  assert.equal(p.price, up.cost - comp.cost);
+  assert.deepEqual(p.replaces, [comp.cls]);
+});
+
+test('tout item avec un passif est codé ou classé', () => {
+  const cov = E.coverage();
+  assert.equal(cov.non, 0, 'des items à passif ne sont pas codés');
+});
+
+test('résistances : empilement multiplicatif', () => {
+  const s = { heroId: heroId('Abrams'), items: [], souls: 0 };
+  const two = G.items.filter((i) => i.props.BulletResist && i.props.BulletResist.sec === 'innate' && !i.legendary).slice(0, 2);
+  const r = E.compute({ ...s, items: two.map((i) => i.cls) }, {});
+  const [a, b] = two.map((i) => i.props.BulletResist.v / 100);
+  assert.ok(Math.abs(r.stats.bulletRes - (1 - (1 - a) * (1 - b))) < 1e-9);
+});

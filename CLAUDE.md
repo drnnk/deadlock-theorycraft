@@ -1,0 +1,32 @@
+# Deadlock Theorycraft — instructions pour Claude
+
+L'utilisateur parle français, écrit vite et ne lit pas les longues explications techniques : réponses
+courtes, concrètes, en français. Jamais de tiret cadratin.
+
+## Architecture
+
+- `scripts/update-data.mjs` : télécharge `api.deadlock-api.com/v1/assets/{items,heroes,steam-info}` et
+  `/v2/patches`, réduit tout dans `data/game.json`. Refuse d'écraser les données si elles sont suspectes.
+  L'ancien hôte `assets.deadlock-api.com` ne répond plus (502).
+- `scripts/update-popular.mjs` : statistiques d'achat par héros et minute (`/v1/analytics/item-stats`,
+  7 jours, `bucket=hero`). Non critique.
+- `src/engine.js` : moteur (UMD, sans dépendance). Stats innées = propriétés `sec: 'innate'` additionnées
+  automatiquement ; effets passifs codés à la main dans `PROCS` (clé = `class_name` de l'item).
+- `src/app.js`, `src/style.css`, `src/index.html` : interface. `scripts/build.mjs` assemble un seul
+  fichier `dist/index.html` (publié sur la branche `gh-pages`).
+- `.github/workflows/update.yml` : toutes les heures, mise à jour + tests + publication + issue « patch ».
+
+## Règles
+
+- Node : dans le bac à sable cloud, lancer les scripts avec `NODE_USE_ENV_PROXY=1`.
+- Tout item à passif doit avoir une entrée dans `PROCS` (le test « tout item avec un passif est codé »
+  le vérifie). Un effet non chiffrable : `util: true` ; de mêlée : `melee: true`.
+- Les propriétés avec `pct: 1` sont des pourcentages, jamais des dégâts fixes.
+- Hypothèses non vérifiées en jeu : onglet « À vérifier » (`CHECKS` dans `src/app.js`). Quand
+  l'utilisateur envoie une mesure du sandbox, en faire un test dans `test/engine.test.mjs`.
+
+## Prochaines étapes
+
+1. Modèles spécifiques des héros dont le kit passe par l'arme (Haze : Fixation, Bullet Dance…).
+2. Mesures sandbox de l'utilisateur → tests, puis corriger les hypothèses.
+3. Phase 2 : fenêtre « toujours au premier plan » sous Windows.

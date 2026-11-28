@@ -1,0 +1,108 @@
+name: Données et publication
+
+# Toutes les heures : si Valve a sorti un patch, télécharge les nouvelles données, vérifie le moteur,
+# republie le site et ouvre une issue « Nouveau patch » (notification par e-mail).
+# Si quelque chose échoue, les anciennes données restent en ligne et une issue d'alerte est ouverte.
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Retélécharger les données même sans nouveau patch'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: donnees
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Données du jeu
+        id: data
+        continue-on-error: true
+        run: node scripts/update-data.mjs ${{ inputs.force && '--force' || '' }}
+
+      - name: Statistiques des joueurs (après un patch, sinon une fois par jour)
+        run: |
+          if [ "${{ steps.data.outputs.updated }}" = "true" ] || [ "${{ github.event_name }}" != "schedule" ] || [ "$(date -u +%H)" = "04" ]; then
+            node scripts/update-popular.mjs
+          else
+            echo "Pas de mise à jour des statistiques à cette heure."
+          fi
+
+      - name: Tests du moteur
+        id: tests
+        continue-on-error: true
+        run: node --test test/engine.test.mjs
+
+      - name: Tests en échec → on garde les anciennes données
+        if: steps.tests.outcome == 'failure'
+        run: |
+          git checkout -- data/ || true
+          node --test test/engine.test.mjs
+
+      - name: Alerte en cas d'échec
+        if: steps.data.outcome == 'failure' || steps.tests.outcome == 'failure'
+        run: |
+          gh label create alerte-donnees --color B60205 --force >/dev/null
+          if [ -z "$(gh issue list --label alerte-donnees --state open --json number -q '.[].number')" ]; then
+            gh issue create --label alerte-donnees \
+              --title "Mise à jour des données bloquée" \
+              --body "La mise à jour automatique a échoué (téléchargement : ${{ steps.data.outcome }}, tests : ${{ steps.tests.outcome }}). Le site reste en ligne avec les données précédentes. Détails : ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          fi
+
+      - name: Enregistrer les données
+        id: commit
+        run: |
+          if [ -n "$(git status --porcelain data/)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/
+            git commit -m "Données : version ${{ steps.data.outputs.version || 'stats joueurs' }}"
+            git push
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Construire le site
+        if: steps.commit.outputs.changed == 'true' || github.event_name != 'schedule'
+        run: node scripts/build.mjs
+
+      - name: Publier (branche gh-pages)
+        if: steps.commit.outputs.changed == 'true' || github.event_name != 'schedule'
+        run: |
+          cd dist
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Publication ${{ github.sha }}"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" gh-pages
+
+      - name: Annonce du nouveau patch
+        if: steps.data.outputs.updated == 'true' && steps.tests.outcome == 'success'
+        run: |
+          gh label create patch --color 0E8A16 --force >/dev/null
+          gh issue create --label patch \
+            --title "Nouveau patch intégré : ${{ steps.data.outputs.patch_title }}" \
+            --body "Les données du jeu (version ${{ steps.data.outputs.version }}) sont à jour et le site est republié. Notes officielles : ${{ steps.data.outputs.patch_link }}
+
+          Pense à vérifier l'onglet « À vérifier » : si Valve a changé le fonctionnement d'un effet, la formule codée à la main peut être à revoir."
+          for n in $(gh issue list --label alerte-donnees --state open --json number -q '.[].number'); do gh issue close "$n" -c "Résolu par la mise à jour de la version ${{ steps.data.outputs.version }}."; done
