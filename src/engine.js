@@ -1274,7 +1274,8 @@
       cls: x.cls, name: x.name, img: x.img, slot: x.slot, price: x.price, dDps: x.dDps, dEhp: x.dEhp,
       why: x.story[0] || 'effet non chiffré ici', status: x.status,
     }));
-    return { step: owned.length + 1, netWorth: nw, minute, before: rk.before, options, others, free, cap };
+    const cloud = all.map((x) => ({ cls: x.cls, name: x.name, slot: x.slot, price: x.price, dDps: x.dDps, dEhp: x.dEhp, ts: x.ts, inCap: x.price <= cap, active: idx.itemByCls.get(x.cls)?.active }));
+    return { step: owned.length + 1, netWorth: nw, minute, before: rk.before, options, others, free, cap, cloud, weight: c.weight };
   }
 
   // Revente : vendre un item possédé (50 % remboursés) pour en acheter un autre.

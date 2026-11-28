@@ -254,6 +254,8 @@
       <div class="section-title" style="margin-top:2px"><span class="tag">Item n° ${st.step}</span><span class="t">On choisit ensemble</span><hr></div>
       <div class="trail">${owned.length ? owned.map((it, k) => `<span class="crumb" title="${esc(it.name)}">${k + 1}. ${esc(it.name)}</span>`).join('<span class="arrow">›</span>') + ` <button class="linkbtn" data-undo="1">annuler le dernier</button>` : '<span class="note">Aucun item pour l\'instant. Voici les pistes pour ton premier achat.</span>'}</div>
       <p class="note">Vers la minute ${fmt(st.minute, 0)} (environ ${fmt(st.netWorth)} âmes investies). Classées de la meilleure à la moins bonne : calcul (dégâts et survie selon ton profil) × tempo × victoires des joueurs. Les cartes ne dépassent pas ${fmt(st.cap)} âmes à cette étape. Clique un nom pour sa fiche complète.</p>
+      <div class="chips" style="margin:4px 0 10px"><button class="chip ${ui.wsView !== 'graph' ? 'on' : ''}" data-wsview="cards">Cartes</button><button class="chip ${ui.wsView === 'graph' ? 'on' : ''}" data-wsview="graph">Graphique de tous les items</button></div>
+      ${ui.wsView === 'graph' ? itemsChart(st) : ''}
       ${st.options.length ? card(st.options[0], 0) : ''}
       <div class="opts">${st.options.slice(1).map((o, k) => card(o, k + 1)).join('')}</div>
       ${st.others.length ? `<details class="adv" style="margin-top:10px"><summary>Les autres possibilités (${st.others.length})</summary>
@@ -261,6 +263,67 @@
           <div><div class="name" style="font-size:16px"><button class="linkbtn" data-item="${esc(x.cls)}" style="font-size:inherit">${esc(x.name)}</button> <span class="tag">${fmt(x.price)}</span></div><div class="story"><div>• ${esc(x.why)}</div></div></div>
           <div class="score"><small>dégâts ${pct(x.dDps)}</small><small>survie ${pct(x.dEhp)}</small><button class="btn small ghost" data-pick="${esc(x.cls)}">Prendre</button></div></div>`).join('')}</div></details>` : ''}
     </div>`;
+  }
+
+  // Graphique : chaque item de l'étape placé selon ce qu'il apporte (dégâts →, survie ↑),
+  // couleur = arbre, taille = prix. Par défaut ramené à 1000 âmes pour comparer à prix égal.
+  function itemsChart(st) {
+    const perK = ui.chartMode !== 'raw';
+    const pts = st.cloud.map((x) => ({ ...x, X: perK ? x.dDps / (Math.max(1, x.price) / 1000) : x.dDps, Y: perK ? x.dEhp / (Math.max(1, x.price) / 1000) : x.dEhp }));
+    const W = 900, H = 460, L = 56, R = 20, T = 16, B = 46;
+    const xMax = Math.max(0.02, ...pts.map((p) => p.X)) * 1.08, yMax = Math.max(0.02, ...pts.map((p) => p.Y)) * 1.08;
+    // les rares items qui font perdre beaucoup sont collés au bord pour ne pas écraser le graphique
+    const xMin = Math.max(-0.03, Math.min(0, ...pts.map((p) => p.X))) - 0.005, yMin = Math.max(-0.03, Math.min(0, ...pts.map((p) => p.Y))) - 0.005;
+    for (const p of pts) { p.clipped = p.X < xMin || p.Y < yMin; p.X = Math.max(p.X, xMin); p.Y = Math.max(p.Y, yMin); }
+    const X = (v) => L + (v - xMin) / (xMax - xMin) * (W - L - R), Y = (v) => H - B - (v - yMin) / (yMax - yMin) * (H - T - B);
+    const COL = { weapon: 'var(--weapon)', vitality: 'var(--vitality)', spirit: 'var(--spirit)' };
+    const chosen = new Set(st.options.map((o) => o.cls));
+    const top = st.options[0] && st.options[0].cls;
+    const labelled = new Set([...chosen, ...pts.filter((p) => p.inCap).sort((a, b) => b.ts - a.ts).slice(0, 10).map((p) => p.cls)]);
+    const grid = [0, 0.25, 0.5, 0.75, 1].map((f) => {
+      const vx = xMin + f * (xMax - xMin), vy = yMin + f * (yMax - yMin);
+      return `<line x1="${L}" x2="${W - R}" y1="${Y(vy)}" y2="${Y(vy)}" stroke="var(--paper-edge)" opacity=".5"/><text x="${L - 6}" y="${Y(vy) + 4}" text-anchor="end" class="ax">${fmt(vy * 100)} %</text>
+        <text x="${X(vx)}" y="${H - B + 16}" text-anchor="middle" class="ax">${fmt(vx * 100)} %</text>`;
+    }).join('');
+    // lignes de même score (priorité dégâts/survie de ton profil)
+    const w = st.weight;
+    const bestScore = Math.max(...pts.filter((p) => p.inCap).map((p) => w * p.X + (1 - w) * p.Y));
+    const iso = [1, 0.5].map((f) => {
+      const k = bestScore * f;
+      const x1 = xMin, y1 = (k - w * x1) / (1 - w), x2 = xMax, y2 = (k - w * x2) / (1 - w);
+      return `<line x1="${X(x1)}" y1="${Y(y1)}" x2="${X(x2)}" y2="${Y(y2)}" stroke="var(--ink-soft)" stroke-dasharray="5 5" opacity=".6"/>`;
+    }).join('');
+    const placed = pts.map((p) => { const r = 4 + Math.sqrt(p.price / 800) * 3, cx = X(p.X), cy = Y(p.Y); return { x0: cx - r, x1: cx + r, y0: cy - r, y1: cy + r }; });
+    const dots = pts.sort((a, b) => a.ts - b.ts).map((p) => {
+      const r = 4 + Math.sqrt(p.price / 800) * 3;
+      const cx = X(p.X), cy = Y(p.Y);
+      let lab = '';
+      if (labelled.has(p.cls)) {
+        const tw = p.name.length * 6.3;
+        const cands = [[cx + r + 4, cy + 4, 'start'], [cx - r - 4, cy + 4, 'end'], [cx, cy - r - 6, 'middle'], [cx, cy + r + 14, 'middle'], [cx - r - 2, cy - r - 4, 'end'], [cx + r + 2, cy - r - 4, 'start'], [cx - r - 2, cy + r + 12, 'end'], [cx + r + 2, cy + r + 12, 'start']];
+        for (const c2 of cands) {
+          const x0 = c2[2] === 'start' ? c2[0] : c2[2] === 'end' ? c2[0] - tw : c2[0] - tw / 2;
+          const bx = { x0, x1: x0 + tw, y0: c2[1] - 11, y1: c2[1] + 3 };
+          if (bx.x0 < L || bx.x1 > W || placed.some((q) => bx.x0 < q.x1 && bx.x1 > q.x0 && bx.y0 < q.y1 && bx.y1 > q.y0)) continue;
+          placed.push(bx); lab = `<text x="${c2[0]}" y="${c2[1]}" text-anchor="${c2[2]}" class="lb${p.cls === top ? ' topl' : ''}">${esc(p.name)}</text>`; break;
+        }
+      }
+      return `<g class="dot" data-item="${esc(p.cls)}" style="cursor:pointer;opacity:${p.inCap ? 1 : 0.3}"><title>${esc(p.name)} (${fmt(p.price)} âmes) : dégâts ${pct(p.dDps)}, survie ${pct(p.dEhp)}${p.inCap ? '' : ' (trop cher pour cette étape)'}${p.clipped ? ' (hors graphique, placé au bord)' : ''}</title>
+        <circle cx="${cx}" cy="${cy}" r="${r + 5}" fill="transparent"/>
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="${COL[p.slot]}" stroke="${p.cls === top ? 'var(--label)' : 'var(--paper)'}" stroke-width="${p.cls === top ? 3 : 1.5}"/>
+        ${p.active ? `<circle cx="${cx}" cy="${cy}" r="${r + 3}" fill="none" stroke="var(--label)" stroke-width="1" stroke-dasharray="2 2"/>` : ''}${lab}</g>`;
+    }).join('');
+    return `<div class="card" style="margin-bottom:12px">
+      <div class="chips" style="margin-bottom:6px"><button class="chip ${perK ? 'on' : ''}" data-chartmode="perk">Gain pour 1000 âmes</button><button class="chip ${!perK ? 'on' : ''}" data-chartmode="raw">Gain brut</button>
+        <span class="legend"><i style="background:var(--weapon)"></i>Arme <i style="background:var(--vitality)"></i>Vitalité <i style="background:var(--spirit)"></i>Spirit <span class="muted">· taille = prix · pointillé autour = actif · pâle = trop cher pour l'étape</span></span></div>
+      <svg class="chart wide" viewBox="0 0 ${W} ${H}" role="img" aria-label="Items placés selon leurs gains en dégâts et en survie">
+        ${grid}${iso}
+        <line x1="${X(0)}" x2="${X(0)}" y1="${T}" y2="${H - B}" stroke="var(--ink-soft)"/><line x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--ink-soft)"/>
+        <text x="${(L + W - R) / 2}" y="${H - 8}" text-anchor="middle" class="ax t">Dégâts en plus ${perK ? 'pour 1000 âmes' : ''} →</text>
+        <text x="14" y="${(T + H - B) / 2}" text-anchor="middle" class="ax t" transform="rotate(-90 14 ${(T + H - B) / 2})">Survie en plus ${perK ? 'pour 1000 âmes' : ''} →</text>
+        ${dots}
+      </svg>
+      <p class="note" style="margin:4px 0 0">Plus un item est loin en haut à droite, mieux c'est. Les pointillés relient les items de même valeur selon ta priorité dégâts/survie (sans compter le tempo ni les victoires des joueurs, que « Mon choix » prend en compte). Clique un point pour sa fiche. Mon choix est entouré de noir.</p></div>`;
   }
 
   // Ordre d'achat : item 1, puis 2, puis 3…
@@ -786,7 +849,7 @@
   }
 
   document.addEventListener('click', (ev) => {
-    const t = ev.target.closest('button, .row');
+    const t = ev.target.closest('button, .row, g[data-item]');
     if (!t) return;
     const d = t.dataset;
     if (d.tab) { S.tab = d.tab; ui.open = null; render(); return; }
@@ -807,6 +870,8 @@
     if (d.ctx) { S.ctx[d.ctx] = d.val; profilesCache = null; render(); return; }
     if (d.resetCtx) { S.ctx = { ...E.DEFAULT_CTX }; profilesCache = null; render(); return; }
     if (d.style) { S.style = d.style; render(); return; }
+    if (d.wsview) { ui.wsView = d.wsview; render(); return; }
+    if (d.chartmode) { ui.chartMode = d.chartmode; render(); return; }
     if (d.item) { dlgKind = 'item'; openItem(d.item); return; }
     if (d.pick) { addItem(d.pick); if (d.closeAfter && $('#dlg').open) $('#dlg').close(); render(); window.scrollTo({ top: document.querySelector('.workshop')?.getBoundingClientRect().top + window.scrollY - 10, behavior: 'smooth' }); return; }
     if (d.undo) { S.items = S.items.slice(0, -1); render(); return; }

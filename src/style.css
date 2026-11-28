@@ -384,3 +384,8 @@ dialog ul { margin: 0; padding-left: 20px; }
 .what ul { margin: 2px 0 0; padding-left: 18px; }
 .opt { align-items: stretch; text-align: left; }
 .opt > .btn { align-self: flex-start; }
+
+.chart.wide { max-width: 100%; }
+.chart .lb.topl { font-size: 15px; }
+.legend { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; flex-wrap: wrap; margin-left: 8px; }
+.legend i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; margin-left: 6px; }
