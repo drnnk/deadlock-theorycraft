@@ -959,9 +959,17 @@
     add(popPick, 'Choix des joueurs', 'l\'item le plus acheté par les joueurs à ce moment de la partie');
     const abilGain = (x) => x.abilityDelta.reduce((a, d) => a + Math.max(0, d.after - d.before), 0) / Math.max(1, x.abilityDelta.reduce((a, d) => a + d.before, 0));
     add(best((x) => abilGain(x) * tempo(x) / Math.max(1, x.price), (x) => x.slot === 'spirit' && abilGain(x) > 0.02), 'Pour les sorts', 'le plus de dégâts de sorts pour le prix');
+    // Une piste par arbre d'items, pour toujours voir l'option arme, vitalité et spirit (même faible).
+    const TREE = { weapon: 'Option Arme', vitality: 'Option Vitalité', spirit: 'Option Spirit (AP)' };
+    for (const slot of ['weapon', 'vitality', 'spirit']) {
+      if (picks.some((p) => p.slot === slot)) continue;
+      // côté spirit, on cherche ce qui fait monter les sorts (c'est le but d'un build AP)
+      const f = slot === 'spirit' ? (x) => abilGain(x) * 10 + x.ts * 0.01 : (x) => x.ts;
+      add(best(f, (x) => x.slot === slot), TREE[slot], 'le meilleur item de cet arbre à ce prix');
+    }
     const ref = picks[0];
     const cheapest = Math.min(...picks.map((p) => p.price));
-    const options = picks.slice(0, opts.max || 6).map((x) => {
+    const options = picks.slice(0, opts.max || 7).map((x) => {
       const it = idx.itemByCls.get(x.cls);
       const proc = PROCS[x.cls];
       const pros = [...x.story.slice(0, 3)];
@@ -978,6 +986,10 @@
       if (it.slot === 'spirit' && dmgType === 'ad' && !(ps && ps.share >= 0.05)) cons.push('Ton héros profite peu du spirit (les joueurs le jouent surtout à l\'arme).');
       if (it.slot === 'weapon' && dmgType === 'ap' && !(ps && ps.share >= 0.05)) cons.push('Ton héros se joue surtout aux sorts : l\'arme compte moins pour lui.');
       if (pop.length && !ps) cons.push('Rarement acheté par les joueurs à ce moment.');
+      if (it.slot === 'spirit') {
+        const g = abilGain(x);
+        if (g < 0.05) cons.push(`Tes sorts n'y gagnent presque rien (+${Math.round(g * 100)} % de dégâts de sorts) : ils montent peu avec le spirit.`);
+      }
       let vs = '';
       if (ref && x.cls !== ref.cls) {
         const d = (a) => `${a >= 0 ? '+' : ''}${Math.round(a * 100)} %`;
