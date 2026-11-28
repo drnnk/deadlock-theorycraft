@@ -934,7 +934,11 @@
     const owned = state.items || [];
     const free = c.maxSlots - owned.length;
     const tempo = (x) => 1 / (1 + x.price / Math.max(4000, nw));
-    const L = rk.list.filter((x) => x.fits && x.value > -0.5).map((x) => ({ ...x, ts: x.perK * tempo(x) }));
+    const all = rk.list.filter((x) => x.fits && x.value > -0.5).map((x) => ({ ...x, ts: x.perK * tempo(x) }));
+    // Tempo : on ne propose pas un item qui coûte plus que la moitié de ce que tu as déjà investi
+    // (au début : seulement des items à 800, ou une amélioration à prix réduit).
+    const cap = Math.max(800, Math.floor(nw / 2));
+    const L = all.filter((x) => x.price <= cap);
     const minute = Math.max(0.5, nw / c.soulsPerMin);
     const pop = popularFor(state.heroId, minute);
     const popShare = new Map(pop.map((p) => [p.item.cls, p]));
@@ -953,7 +957,8 @@
     add(best((x) => x.ts, (x) => x.replaces.length > 0), 'Amélioration', 'améliore un item que tu as déjà, sans prendre d\'emplacement');
     const popPick = pop.map((p) => L.find((x) => x.cls === p.item.cls)).find(Boolean);
     add(popPick, 'Choix des joueurs', 'l\'item le plus acheté par les joueurs à ce moment de la partie');
-    add(best((x) => x.ts, (x) => x.slot === 'spirit' && x.abilityDelta.some((a) => a.after > a.before + 1)), 'Pour les sorts', 'le meilleur item spirit pour tes sorts');
+    const abilGain = (x) => x.abilityDelta.reduce((a, d) => a + Math.max(0, d.after - d.before), 0) / Math.max(1, x.abilityDelta.reduce((a, d) => a + d.before, 0));
+    add(best((x) => abilGain(x) * tempo(x) / Math.max(1, x.price), (x) => x.slot === 'spirit' && abilGain(x) > 0.02), 'Pour les sorts', 'le plus de dégâts de sorts pour le prix');
     const ref = picks[0];
     const cheapest = Math.min(...picks.map((p) => p.price));
     const options = picks.slice(0, opts.max || 6).map((x) => {
@@ -981,11 +986,11 @@
       return { ...x, pros, cons, vs, extras: offScore(it), players: ps || null };
     });
     const shown = new Set(options.map((o) => o.cls));
-    const others = L.filter((x) => !shown.has(x.cls)).sort((a, b) => b.ts - a.ts).slice(0, opts.others || 12).map((x) => ({
+    const others = all.filter((x) => !shown.has(x.cls)).sort((a, b) => b.ts - a.ts).slice(0, opts.others || 12).map((x) => ({
       cls: x.cls, name: x.name, img: x.img, slot: x.slot, price: x.price, dDps: x.dDps, dEhp: x.dEhp,
       why: x.story[0] || 'effet non chiffré ici', status: x.status,
     }));
-    return { step: owned.length + 1, netWorth: nw, minute, before: rk.before, options, others, free };
+    return { step: owned.length + 1, netWorth: nw, minute, before: rk.before, options, others, free, cap };
   }
 
   // Revente : vendre un item possédé (50 % remboursés) pour en acheter un autre.

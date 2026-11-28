@@ -128,3 +128,10 @@ test('atelier : l\'item n°1 ne dépend pas des âmes en poche (début de partie
     assert.ok(st.options[0].price <= 1600, `${souls} âmes : ${st.options[0].name} à ${st.options[0].price}`);
   }
 });
+
+test('atelier : au premier item, aucune carte au-dessus de 800 (tempo)', () => {
+  for (const name of ['Rat King', 'Haze', 'Kelvin', 'Abrams']) {
+    const st = E.stepOptions({ heroId: heroId(name), items: [], souls: 0 }, {});
+    for (const o of st.options) assert.ok(o.price <= 800, `${name} : ${o.name} à ${o.price}`);
+  }
+});

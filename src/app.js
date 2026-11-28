@@ -247,7 +247,7 @@
     return `<div class="workshop">
       <div class="section-title" style="margin-top:2px"><span class="tag">Item n° ${st.step}</span><span class="t">On choisit ensemble</span><hr></div>
       <div class="trail">${owned.length ? owned.map((it, k) => `<span class="crumb" title="${esc(it.name)}">${k + 1}. ${esc(it.name)}</span>`).join('<span class="arrow">›</span>') + ` <button class="linkbtn" data-undo="1">annuler le dernier</button>` : '<span class="note">Aucun item pour l\'instant. Voici les pistes pour ton premier achat.</span>'}</div>
-      <p class="note">Vers la minute ${fmt(st.minute, 0)} de jeu (environ ${fmt(st.netWorth)} âmes au total). Chaque carte est une piste différente : lis les pour et les contre, puis choisis. Tu peux aussi prendre un autre item dans la liste du dessous.</p>
+      <p class="note">Vers la minute ${fmt(st.minute, 0)} de jeu (environ ${fmt(st.netWorth)} âmes au total). Chaque carte est une piste différente : lis les pour et les contre, puis choisis. Pour garder le tempo, les cartes ne dépassent pas ${fmt(st.cap)} âmes à cette étape (la moitié de ce que tu as investi, minimum 800) ; les items plus chers sont dans la liste du dessous. Tu peux aussi prendre un autre item dans la liste du dessous.</p>
       <div class="opts">${st.options.map(card).join('')}</div>
       ${st.others.length ? `<details class="adv" style="margin-top:10px"><summary>Les autres possibilités (${st.others.length})</summary>
         <div class="rank" style="margin-top:6px">${st.others.map((x) => `<div class="row" style="grid-template-columns:44px minmax(0,1fr) auto"><div class="icon c-${x.slot}" style="width:44px;height:44px">${x.img ? `<img src="${esc(x.img)}" alt="">` : ''}</div>
