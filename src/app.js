@@ -424,7 +424,7 @@
         .filter((o) => o.d > 0.005).sort((a2, b2) => b2.d / Math.max(1, b2.x.price) - a2.d / Math.max(1, a2.x.price)).slice(0, 4);
       return `<div class="card">
         <div class="mini">${a.img ? `<img src="${esc(a.img)}" alt="" style="background:var(--label);border-radius:50%;padding:3px">` : ''}<h3 style="margin:0">${esc(a.name)}${a.isUlt ? ' (ultime)' : ''}</h3></div>
-        ${a.lines.length ? a.lines.map((l) => `<div class="stat"><span>${esc(l.label)}${l.perSec ? ' /s' : ''}</span><b>${fmt(l.value, 1)} <small class="muted">(${fmt(l.base, 1)}${l.scale ? ` + ${l.scale} × ${fmt(a.spirit, 0)} spirit` : ''})</small></b></div>`).join('') : '<p class="note">Pas de dégâts directs détectés.</p>'}
+        ${a.lines.length ? a.lines.map((l) => `<div class="stat"><span>${esc(l.label)}${l.perSec ? ' /s' : ''}</span><b>${fmt(l.value, 1)} <small class="muted">(${fmt(l.base, 1)}${l.scale ? ` + ${l.scale} × ${fmt(l.statV, 0)} ${esc(l.statL)}` : ''})</small></b></div>`).join('') : '<p class="note">Pas de dégâts directs détectés.</p>'}
         <div class="stat"><span>Dégâts par lancer</span><b>${fmt(a.perCast)}</b></div>
         ${a.cc.hard ? `<div class="stat"><span>Étourdit / immobilise</span><b>${fmt(a.cc.hard, 2)} s</b></div>` : ''}
         ${a.cc.sleep ? `<div class="stat"><span>Endort</span><b>${fmt(a.cc.sleep, 2)} s</b></div>` : ''}

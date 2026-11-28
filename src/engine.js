@@ -367,13 +367,18 @@
     const dur = durBase * (1 + s.durationPct + (imbue && imbue.duration ? imbue.duration : 0));
     for (const [k, p] of Object.entries(props)) {
       if (p.pct || !(p.v > 0 || p.ss > 0)) continue; // les % (de PV, de dégâts…) ne sont pas des valeurs fixes
-      const scale = !p.st || p.st === 'ETechPower' ? (p.ss || 0) : 0; // sans type précisé = puissance spirituelle
-      const val = p.v + scale * sp;
+      // Ce qui fait monter le sort : la puissance spirituelle (par défaut), ou les dégâts d'arme (ex. grenade
+      // et ultime de Rat King), ou le niveau.
+      const stat = p.st === 'EBaseWeaponDamageIncrease' ? { v: (s.weaponPctTotal || 0) * 100, l: '% dégâts d\'arme' }
+        : p.st === 'ELevelUpBoons' ? { v: s.boons || 0, l: 'niveaux' }
+        : !p.st || p.st === 'ETechPower' ? { v: sp, l: 'spirit' } : { v: 0, l: '' };
+      const scale = stat.l ? (p.ss || 0) : 0;
+      const val = p.v + scale * stat.v;
       if (/Barrier/i.test(k) && !/Percent|Pct/i.test(k)) { barrier = Math.max(barrier, val); continue; }
       const kind = p.c === 'tech_damage' ? 'spirit' : p.c === 'bullet_damage' && /Damage|DPS/.test(k) && !/Percent|Pct|Bonus/.test(k) ? 'bullet' : null;
       if (!kind) continue;
       const perSec = /per second|dps/i.test(p.l || '') || /DPS|PerSecond/.test(k);
-      lines.push({ key: k, label: p.l || k, base: p.v, scale, value: val, perSec, kind });
+      lines.push({ key: k, label: p.l || k, base: p.v, scale, value: val, perSec, kind, statL: stat.l, statV: stat.v });
       if (perSec) acc[kind].dot = Math.max(acc[kind].dot, val * (dur > 0 ? dur : 1));
       else acc[kind].instant = Math.max(acc[kind].instant, val);
     }
@@ -527,6 +532,8 @@
 
     // --- spirit
     s.spiritTotal = ((pl.MODIFIER_VALUE_TECH_POWER || 0) * std + s.spirit + invest.spirit.bonus) * (1 + s.spiritPct);
+    s.weaponPctTotal = s.weaponPct + invest.weapon.bonus / 100;
+    s.boons = std;
 
     // --- sorts
     const tiers = state.abilityTiers || [];
@@ -724,7 +731,9 @@
       const d = (a.raw - b.raw) * after.ctx.abilityHit * (1 - after.target.spiritRes + after.stats.spiritShred);
       if (Math.abs(a.raw - b.raw) < 1) return;
       const why = [];
-      if (Math.abs(a.spirit - b.spirit) > 0.05) why.push(`spirit ${n0(b.spirit)} → ${n0(a.spirit)}`);
+      const byWeapon = a.lines.some((l) => l.statL && l.statL.includes('arme'));
+      if (byWeapon && Math.abs(sa.weaponPct - sb.weaponPct) > 1e-6) why.push(`monte avec les dégâts d'arme (${fmtPct(sb.weaponPct)} → ${fmtPct(sa.weaponPct)})`);
+      else if (Math.abs(a.spirit - b.spirit) > 0.05) why.push(`spirit ${n0(b.spirit)} → ${n0(a.spirit)}`);
       if (Math.abs(a.perCast - b.perCast) > 0.5) why.push(`${n0(b.perCast)} → ${n0(a.perCast)} par lancer`);
       if (a.casts !== b.casts) why.push(`${b.casts} → ${a.casts} lancers (recharge ${b.cdEff.toFixed(1)} → ${a.cdEff.toFixed(1)} s)`);
       out.push({ weight: Math.abs(d), text: `${a.name} ${d >= 0 ? '+' : ''}${n0(d)} dégâts : ${why.join(', ')}` });
