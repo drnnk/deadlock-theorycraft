@@ -703,8 +703,17 @@
   // Les items chers sont pénalisés par le temps qu'il faut pour les payer (tempo).
   // Le coût d'un emplacement augmente avec la partie (la moitié d'un item moyen), pour ne pas remplir
   // le build de petits items. Quand tout est plein, on revend l'item qui rapporte le moins.
+  // Styles de build : quels arbres sont autorisés et quelle priorité dégâts/survie.
+  const STYLES = {
+    auto: { label: 'Équilibré', slots: null, weight: null },
+    ad: { label: 'Arme (AD)', slots: ['weapon', 'vitality'], weight: 0.7 },
+    ap: { label: 'Spirit (AP)', slots: ['spirit', 'vitality'], weight: 0.7 },
+    bruiser: { label: 'Bruiser', slots: null, weight: 0.45, minVit: 0.35 },
+    tank: { label: 'Tank', slots: null, weight: 0.15 },
+  };
   function buildPath(state, ctxIn, opts = {}) {
-    const c = resolveCtx(ctxIn);
+    const style = STYLES[opts.style || 'auto'] || STYLES.auto;
+    const c = resolveCtx(style.weight === null ? ctxIn : { ...(ctxIn || {}), weight: style.weight });
     const maxSteps = opts.steps || 12;
     const cap = opts.maxNetWorth || 50000;
     let items = [...(state.items || [])];
@@ -712,7 +721,7 @@
     let netWorth = Math.max(spent0, 800);
     let cumul = 0;
     const steps = [];
-    for (let n = 0; n < maxSteps && netWorth < cap; n++) {
+    for (let n = 0; n < maxSteps && netWorth < cap && !(opts.budget && cumul >= opts.budget); n++) {
       const cur = { ...state, items, netWorth };
       const before = compute(cur, c);
       const free = c.maxSlots - items.length;
@@ -728,8 +737,14 @@
         }
       }
       let pick = null;
+      const baseCache = new Map();
+      // Bruiser : au moins une part minimale d'âmes en vitalité
+      const vitSpent = items.reduce((a, x) => a + (idx.itemByCls.get(x)?.slot === 'vitality' ? idx.itemByCls.get(x).cost : 0), 0);
+      const needVit = style.minVit && vitSpent < style.minVit * netWorth;
       for (const it of G.items) {
         if (it.legendary || items.includes(it.cls)) continue;
+        if (style.slots && !style.slots.includes(it.slot)) continue;
+        if (needVit && it.slot !== 'vitality') continue;
         if ((idx.upgradeOf.get(it.cls) || []).some((u) => items.includes(u))) continue;
         const { price, replaces } = priceFor(it, items);
         const needSlot = replaces.length === 0;
@@ -738,7 +753,8 @@
         const nextItems = [...items.filter((x) => !replaces.includes(x) && x !== sold), it.cls];
         const nw = netWorth + price;
         const after = compute({ ...state, items: nextItems, netWorth: nw }, c);
-        const base = compute({ ...cur, netWorth: nw }, c); // même niveau : on ne compte que l'item
+        if (!baseCache.has(nw)) baseCache.set(nw, compute({ ...cur, netWorth: nw }, c));
+        const base = baseCache.get(nw); // même niveau : on ne compte que l'item
         const sc = score(base, after, c.weight);
         const refund = sold ? Math.floor((idx.itemByCls.get(sold)?.cost || 0) / 2) : 0;
         const cost = Math.max(1, price - refund) + (needSlot && free > 0 ? slotPrice : 0);
@@ -759,7 +775,17 @@
         affordableNow: cumul <= (state.souls || 0),
       });
     }
+    if (opts.withFinal) steps.final = compute({ ...state, items, netWorth }, resolveCtx(ctxIn));
     return steps;
+  }
+
+  // Compare les styles de build au même nombre d'âmes (dégâts et survie à la fin de chaque ordre).
+  function compareStyles(state, ctxIn, budget = 20000) {
+    return Object.entries(STYLES).map(([key, st]) => {
+      const path = buildPath(state, ctxIn, { style: key, steps: 30, budget, withFinal: true });
+      const f = path.final;
+      return { key, label: st.label, path, souls: path.length ? path[path.length - 1].cumul : 0, total: f ? f.totals.total : 0, ehp: f ? f.totals.ehp : 0, ttk: f ? f.totals.ttk : Infinity, T: f ? f.ctx.T : 0 };
+    });
   }
 
   // Revente : vendre un item possédé (50 % remboursés) pour en acheter un autre.
@@ -847,7 +873,7 @@
   }
 
   const api = {
-    heroProfiles, popularFor, playerSlotShare, buildPath,
+    heroProfiles, popularFor, playerSlotShare, buildPath, compareStyles, STYLES,
     init, compute, stageFor, rank, sellOptions, coverage, itemStatus, priceFor, weaponCore, investBonus, heroLevel, targetFor,
     PRESETS, DISTANCES, TARGETS, DEFAULT_CTX, PROCS, UNITS_PER_M, RELOAD_EXTRA,
     get data() { return G; }, idx,

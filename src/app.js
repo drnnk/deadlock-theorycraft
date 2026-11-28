@@ -191,9 +191,8 @@
     return `
       <div class="board-head"><div class="title-strip">QUOI ACHETER<small>CLASSEMENT PAR ÂME DÉPENSÉE</small></div>${headSummary(r)}</div>
       ${pathBlock(r)}
-      ${verdict(now, later, r)}
       <p class="note">${modeTxt} Score = ${fmt(S.ctx.weight * 100)} % dégâts + ${fmt((1 - S.ctx.weight) * 100)} % survie. Clique une ligne pour tout le détail.</p>
-      <div class="section-title"><span class="tag"><i class="soul"></i> ${fmt(S.souls)}</span><span class="t">Achetable maintenant</span><hr></div>
+      <div class="section-title"><span class="tag"><i class="soul"></i> ${fmt(S.souls)}</span><span class="t">Détail : tout ce qui est achetable maintenant</span><hr></div>
       <div class="rank">${now.length ? now.slice(0, 25).map((x, k) => row(x, k, false)).join('') : '<p class="note">Rien d\'achetable avec tes âmes actuelles.</p>'}</div>
       <div class="section-title"><span class="t">Plus tard (à ${fmt(S.ctx.soulsPerMin)} âmes/min)</span><hr></div>
       <div class="rank">${later.map((x, k) => row(x, k, true)).join('')}</div>`;
@@ -201,7 +200,8 @@
 
   // Ordre d'achat : item 1, puis 2, puis 3…
   function pathBlock(r) {
-    const steps = E.buildPath(S, S.ctx, { steps: 10 });
+    const style = S.style || 'auto';
+    const steps = E.buildPath(S, S.ctx, { steps: 10, style });
     if (!steps.length) return '';
     const pl = E.playerSlotShare(S.heroId);
     const spiritSouls = steps.filter((x) => x.slot === 'spirit').reduce((a, x) => a + x.price, 0) / Math.max(1, steps.reduce((a, x) => a + x.price, 0));
@@ -210,7 +210,9 @@
       : '';
     return `<div class="path">
       <div class="section-title" style="margin-top:4px"><span class="t">Ordre d'achat conseillé</span><hr></div>
-      ${warn}
+      <div class="group" style="margin:0 0 8px"><div class="lbl">Style de build</div><div class="chips">${Object.entries(E.STYLES).map(([k, v]) => `<button class="chip ${style === k ? 'on' : ''}" data-style="${k}">${v.label}</button>`).join('')}<button class="chip" data-compare="1">Comparer les styles</button></div></div>
+      ${ui.compare ? compareBlock() : ''}
+      ${style === 'auto' ? warn : ''}
       <ol class="steps">${steps.map((st) => {
         const it = itemBy(st.cls);
         return `<li class="step">
@@ -229,6 +231,18 @@
       <p class="note">Calculé avec tes réglages (durée, distance, priorité). Chaque étape part de la précédente. Un item moins cher arrive plus tôt : à rentabilité égale, l'ordre le place avant. Plus la partie avance, plus un emplacement vaut cher : l'ordre évite de remplir ton build de petits items. Le farm et la tenue en lane ne sont pas encore comptés. ${steps[0] && S.items.length === 0 ? '' : ''}Quand tu achètes, ajoute l'item à ton build : l'ordre se recalcule.</p>
       <div class="quick"><button data-own="${esc(steps[0].cls)}">J'ai acheté ${esc(steps[0].name)}</button></div>
     </div>`;
+  }
+
+  function compareBlock() {
+    const rows = E.compareStyles(S, S.ctx, 20000);
+    const best = { total: Math.max(...rows.map((x) => x.total)), ehp: Math.max(...rows.map((x) => x.ehp)) };
+    return `<div class="card" style="margin-bottom:10px"><h3>Les styles comparés (environ 20 000 âmes d'achats chacun)</h3>
+      <div class="scroll"><table class="t"><thead><tr><th>Style</th><th class="n">Âmes</th><th class="n">Dégâts en ${rows[0].T} s</th><th class="n">PV effectifs</th><th class="n">Tue la cible en</th><th>Premiers achats</th></tr></thead><tbody>
+      ${rows.map((x) => `<tr><td><button class="btn small ghost" data-style="${x.key}" style="padding:2px 8px">${esc(x.label)}</button></td><td class="n">${fmt(x.souls)}</td>
+        <td class="n ${x.total >= best.total * 0.98 ? 'up' : ''}">${fmt(x.total)}</td><td class="n ${x.ehp >= best.ehp * 0.98 ? 'up' : ''}">${fmt(x.ehp)}</td><td class="n">${fmt(x.ttk, 1)} s</td>
+        <td><small>${esc(x.path.slice(0, 4).map((st) => st.name).join(' > '))}</small></td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="note">Même budget, mêmes réglages. Le spirit est sous-estimé (sorts : dégâts directs seulement, sans soins ni contrôles) : un écart faible en faveur de l'arme ne prouve pas que l'AP est mauvais.</p></div>`;
   }
 
   // Encadré « conseil » : quoi acheter et pourquoi, sans clic.
@@ -491,6 +505,8 @@
     if (d.imbue !== undefined) { const k = +d.imbue; S.imbue = S.imbue === k ? null : k; render(); return; }
     if (d.ctx) { S.ctx[d.ctx] = d.val; profilesCache = null; render(); return; }
     if (d.resetCtx) { S.ctx = { ...E.DEFAULT_CTX }; profilesCache = null; render(); return; }
+    if (d.style) { S.style = d.style; render(); return; }
+    if (d.compare) { ui.compare = !ui.compare; render(); return; }
     if (d.minute) { S.minute = +d.minute; render(); return; }
     if (d.heronw) { S.heroNW = +d.heronw; render(); return; }
     if (d.buy) {
