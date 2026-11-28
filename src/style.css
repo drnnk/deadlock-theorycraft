@@ -320,3 +320,6 @@ footer { text-align: center; font-size: 13px; color: #aab6cf; padding: 10px 16px
 .prof span { font-size: 14px; color: var(--ink-soft); }
 .prof.on { border-color: var(--ink); background: var(--ink); color: var(--paper); }
 .prof.on span { color: var(--paper2); }
+
+.export-top { background: var(--weapon); color: var(--label); font: 400 15px/1 var(--font-title); padding: 10px 14px; border: 2px solid var(--label); box-shadow: 0 2px 0 rgba(0, 0, 0, .35); }
+@media (max-width: 600px) { .export-top { width: 100%; } }

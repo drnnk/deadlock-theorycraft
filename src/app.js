@@ -253,7 +253,7 @@
         </li>`;
       }).join('')}</ol>
       <p class="note">Calculé pour ton héros et son profil de combat (à gauche). Chaque étape part de la précédente. Un item moins cher arrive plus tôt : à rentabilité égale, l'ordre le place avant. Plus la partie avance, plus un emplacement vaut cher : l'ordre évite de remplir ton build de petits items. Le farm et la tenue en lane ne sont pas encore comptés. ${steps[0] && S.items.length === 0 ? '' : ''}Quand tu achètes, ajoute l'item à ton build : l'ordre se recalcule.</p>
-      <div class="quick"><button data-own="${esc(steps[0].cls)}">J'ai acheté ${esc(steps[0].name)}</button><button data-export="1">Recréer ce build en jeu</button></div>
+      <div class="quick"><button data-own="${esc(steps[0].cls)}">J'ai acheté ${esc(steps[0].name)}</button></div>
     </div>`;
   }
 
