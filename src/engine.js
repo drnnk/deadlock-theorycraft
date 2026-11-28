@@ -1178,15 +1178,20 @@
     const owned = state.items || [];
     const free = c.maxSlots - owned.length;
     const tempo = (x) => 1 / (1 + x.price / Math.max(4000, nw));
-    const all = rk.list.filter((x) => x.fits && x.value > -0.5).map((x) => ({ ...x, ts: x.perK * tempo(x) }));
+    const minute0 = Math.max(0.5, nw / c.soulsPerMin);
+    const wr0 = new Map(itemWinRates(state.heroId, minute0).rows.map((r) => [r.id, r]));
+    // Recommandation = gain calculé × tempo × ce que montrent les victoires des joueurs (si l'écart est fiable :
+    // +1 point de victoire = +4 % de score, plafonné à ±40 %).
+    const wrFactor = (x) => { const r = wr0.get(idx.itemByCls.get(x.cls)?.id); return r && r.reliable ? 1 + clamp(r.delta * 4, -0.4, 0.4) : 1; };
+    const all = rk.list.filter((x) => x.fits && x.value > -0.5).map((x) => ({ ...x, ts: x.perK * tempo(x) * wrFactor(x) }));
     // Tempo : on ne propose pas un item qui coûte plus que la moitié de ce que tu as déjà investi
     // (au début : seulement des items à 800, ou une amélioration à prix réduit).
     const cap = Math.max(800, Math.floor(nw / 2));
     const L = all.filter((x) => x.price <= cap);
-    const minute = Math.max(0.5, nw / c.soulsPerMin);
+    const minute = minute0;
     const pop = popularFor(state.heroId, minute);
     const popShare = new Map(pop.map((p) => [p.item.cls, p]));
-    const wrMap = new Map(itemWinRates(state.heroId, minute).rows.map((r) => [r.id, r]));
+    const wrMap = wr0;
     const dmgType = autoDamageType(state.heroId);
     const picks = [];
     const add = (x, tag, why) => {
@@ -1212,6 +1217,8 @@
       const f = slot === 'spirit' ? (x) => abilGain(x) * 10 + x.ts * 0.01 : (x) => x.ts;
       add(best(f, (x) => x.slot === slot), TREE[slot], 'le meilleur item de cet arbre à ce prix');
     }
+    // classement : de la meilleure recommandation à la moins bonne
+    picks.sort((a, b) => b.ts - a.ts);
     const ref = picks[0];
     const cheapest = Math.min(...picks.map((p) => p.price));
     const options = picks.slice(0, opts.max || 7).map((x) => {
@@ -1255,7 +1262,12 @@
         const d = (a) => `${a >= 0 ? '+' : ''}${Math.round(a * 100)} %`;
         vs = `Face à ${ref.name} : dégâts ${d(x.dDps - ref.dDps)}, survie ${d(x.dEhp - ref.dEhp)}, ${x.price === ref.price ? 'même prix' : (x.price > ref.price ? '+' : '−') + Math.abs(x.price - ref.price) + ' âmes'}.`;
       }
-      return { ...x, pros, cons, vs, extras: offScore(it), players: ps || null };
+      const seen = new Set();
+      const texts = (it.text || []).filter((t) => (seen.has(t.text) ? false : (seen.add(t.text), true)));
+      const what = itemSummary(it)
+        .concat(proc && proc.note ? [`Effet : ${proc.note}`] : [])
+        .concat(texts.map((t) => `${t.type === 'active' ? 'Actif (texte du jeu)' : 'Texte du jeu'} : ${t.text}`));
+      return { ...x, pros, cons, vs, what, extras: offScore(it), players: ps || null, rankScore: x.ts / (ref ? ref.ts : 1) };
     });
     const shown = new Set(options.map((o) => o.cls));
     const others = all.filter((x) => !shown.has(x.cls)).sort((a, b) => b.ts - a.ts).slice(0, opts.others || 12).map((x) => ({

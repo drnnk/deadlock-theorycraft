@@ -228,30 +228,37 @@
     const st = E.stepOptions(S, S.ctx);
     const owned = S.items.map((c) => itemBy(c)).filter(Boolean);
     const maxV = Math.max(0.01, ...st.options.map((o) => Math.max(o.dDps, o.dEhp)));
-    const card = (o) => {
+    const list = (title, cls, arr, max) => arr.length ? `<div class="pc"><b class="${cls}">${title}</b><ul>${arr.slice(0, max).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>${arr.length > max ? `<details><summary class="note">+ ${arr.length - max} autres</summary><ul>${arr.slice(max).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}</div>` : '';
+    const card = (o, k) => {
       const it = itemBy(o.cls);
-      return `<div class="opt">
-        <div class="opt-head">${itemIcon(it, 52)}<div>
+      const top = k === 0;
+      return `<div class="opt ${top ? 'top' : ''}">
+        <div class="opt-rank">${top ? 'MON CHOIX' : 'N° ' + (k + 1)}</div>
+        <div class="opt-head">${itemIcon(it, top ? 72 : 52)}<div>
           <div class="opt-tags">${o.tags.map((t) => `<span class="otag">${esc(t)}</span>`).join('')}</div>
-          <div class="name">${esc(o.name)} <span class="tag">${o.price < o.cost ? `<s>${fmt(o.cost)}</s> ` : ''}${fmt(o.price)}</span></div>
+          <div class="name"><button class="linkbtn" data-item="${esc(o.cls)}" style="font-size:inherit">${esc(o.name)}</button> <span class="tag">${o.price < o.cost ? `<s>${fmt(o.cost)}</s> ` : ''}${fmt(o.price)}</span>${it.active ? ' <span class="badge active">actif</span>' : ''}</div>
           <div class="gains"><span>Dégâts ${pct(o.dDps)}</span><div class="bar"><i class="c-weapon" style="width:${Math.max(0, o.dDps) / maxV * 100}%"></i></div>
           <span>Survie ${pct(o.dEhp)}</span><div class="bar"><i class="c-vitality" style="width:${Math.max(0, o.dEhp) / maxV * 100}%"></i></div></div>
+          ${top ? '' : `<div class="note">Recommandation : ${fmt(o.rankScore * 100)} % de mon choix</div>`}
         </div></div>
-        <div class="pc"><b class="up">Pourquoi c'est intéressant</b><ul>${(o.pros.length ? o.pros : ['Rien de chiffrable sur les dégâts ou la survie.']).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
-        ${o.extras.length ? `<div class="pc"><b>Ce que le calcul ne compte pas</b><ul>${o.extras.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
-        ${o.cons.length ? `<div class="pc"><b class="down">Les points faibles</b><ul>${o.cons.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
+        <div class="what"><b>Ce qu'il fait</b><ul>${o.what.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
+        <div class="opt-body">
+          ${list('Pourquoi le prendre', 'up', o.pros, top ? 5 : 3)}
+          ${list('Les points faibles', 'down', o.cons, top ? 5 : 3)}
+        </div>
         ${o.vs ? `<p class="note" style="margin:4px 0 0">${esc(o.vs)}</p>` : ''}
-        <button class="btn small buy" data-pick="${esc(o.cls)}" style="margin-top:8px">Je prends ${esc(o.name)}</button>
+        <button class="btn ${top ? '' : 'small'} buy" data-pick="${esc(o.cls)}" style="margin-top:8px">Je prends ${esc(o.name)}</button>
       </div>`;
     };
     return `<div class="workshop">
       <div class="section-title" style="margin-top:2px"><span class="tag">Item n° ${st.step}</span><span class="t">On choisit ensemble</span><hr></div>
       <div class="trail">${owned.length ? owned.map((it, k) => `<span class="crumb" title="${esc(it.name)}">${k + 1}. ${esc(it.name)}</span>`).join('<span class="arrow">›</span>') + ` <button class="linkbtn" data-undo="1">annuler le dernier</button>` : '<span class="note">Aucun item pour l\'instant. Voici les pistes pour ton premier achat.</span>'}</div>
-      <p class="note">Vers la minute ${fmt(st.minute, 0)} de jeu (environ ${fmt(st.netWorth)} âmes au total). Chaque carte est une piste différente : lis les pour et les contre, puis choisis. Pour garder le tempo, les cartes ne dépassent pas ${fmt(st.cap)} âmes à cette étape (la moitié de ce que tu as investi, minimum 800) ; les items plus chers sont dans la liste du dessous. Tu peux aussi prendre un autre item dans la liste du dessous.</p>
-      <div class="opts">${st.options.map(card).join('')}</div>
+      <p class="note">Vers la minute ${fmt(st.minute, 0)} (environ ${fmt(st.netWorth)} âmes investies). Classées de la meilleure à la moins bonne : calcul (dégâts et survie selon ton profil) × tempo × victoires des joueurs. Les cartes ne dépassent pas ${fmt(st.cap)} âmes à cette étape. Clique un nom pour sa fiche complète.</p>
+      ${st.options.length ? card(st.options[0], 0) : ''}
+      <div class="opts">${st.options.slice(1).map((o, k) => card(o, k + 1)).join('')}</div>
       ${st.others.length ? `<details class="adv" style="margin-top:10px"><summary>Les autres possibilités (${st.others.length})</summary>
         <div class="rank" style="margin-top:6px">${st.others.map((x) => `<div class="row" style="grid-template-columns:44px minmax(0,1fr) auto"><div class="icon c-${x.slot}" style="width:44px;height:44px">${x.img ? `<img src="${esc(x.img)}" alt="">` : ''}</div>
-          <div><div class="name" style="font-size:16px">${esc(x.name)} <span class="tag">${fmt(x.price)}</span></div><div class="story"><div>• ${esc(x.why)}</div></div></div>
+          <div><div class="name" style="font-size:16px"><button class="linkbtn" data-item="${esc(x.cls)}" style="font-size:inherit">${esc(x.name)}</button> <span class="tag">${fmt(x.price)}</span></div><div class="story"><div>• ${esc(x.why)}</div></div></div>
           <div class="score"><small>dégâts ${pct(x.dDps)}</small><small>survie ${pct(x.dEhp)}</small><button class="btn small ghost" data-pick="${esc(x.cls)}">Prendre</button></div></div>`).join('')}</div></details>` : ''}
     </div>`;
   }
