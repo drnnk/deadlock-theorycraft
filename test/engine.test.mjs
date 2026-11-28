@@ -161,3 +161,10 @@ test('phase de lane : le 1er item privilégie dégâts et farm, et l\'effet disp
   const late = E.stepOptions({ heroId: heroId('Rat King'), items: ['upgrade_health', 'upgrade_headshot_booster', 'upgrade_close_range', 'upgrade_non_player_bonus'], souls: 0 }, {}); // 3200 investies + 800 = 4000
   assert.equal(late.lane, null);
 });
+
+test('phase de lane : la régénération compte (Extra Regen proposé quand les joueurs le prennent)', () => {
+  const st = E.stepOptions({ heroId: heroId('Abrams'), items: [], souls: 0 }, {}, { max: 12 });
+  const er = st.options.find((o) => o.cls === 'upgrade_health_regen' || o.name === 'Extra Regen');
+  assert.ok(er, 'Extra Regen dans les propositions');
+  assert.ok(er.pros.some((p) => /régénération/.test(p)));
+});

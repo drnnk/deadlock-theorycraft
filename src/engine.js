@@ -782,14 +782,23 @@
     const p = it.props || {};
     return { weapon: (p.NonPlayerBonusWeaponPower?.v || 0) / 100, resist: (p.NonPlayerBulletResist?.v || 0) / 100 };
   }
+  // Régénération : en lane, elle rend des PV entre deux échanges (environ 25 s), donc on reste plus
+  // longtemps sans rentrer à la base. Comptée comme une part de PV en plus, à moitié.
+  const LANE_GAP = 25;
+  function regenOf(it) {
+    let r = 0;
+    for (const p of Object.values(it.props || {})) if (p.sec === 'innate' && (p.t === 'HEALTH_REGEN_PER_SECOND' || p.t === 'OUT_OF_COMBAT_HEALTH_REGEN')) r += p.v;
+    return r;
+  }
   function laneWeight(c, nw) { const k = laneK(nw); return c.weight + (Math.min(0.85, c.weight + 0.3) - c.weight) * k; }
-  function laneScore(it, sc, c, nw) {
+  function laneScore(it, sc, c, nw, maxHp) {
     const k = laneK(nw);
-    if (!k) return { value: sc.value, k: 0, farm: 0 };
+    if (!k) return { value: sc.value, k: 0, farm: 0, sustain: 0 };
     const wL = laneWeight(c, nw);
     const f = farmOf(it);
     const farm = k * (0.4 * f.weapon + 0.1 * f.resist);
-    return { value: wL * sc.dDps + (1 - wL) * sc.dEhp + farm, k, farm };
+    const sustain = maxHp > 0 ? k * 0.5 * regenOf(it) * LANE_GAP / maxHp : 0;
+    return { value: wL * sc.dDps + (1 - wL) * sc.dEhp + farm + sustain, k, farm, sustain };
   }
   const popFactor = (share, k) => 1 + k * Math.min(0.5, (share || 0) * 1.5);
 
@@ -1006,7 +1015,7 @@
         // Tempo : un item moins cher arrive plus tôt, donc il rapporte plus longtemps. On pénalise le
         // temps d'attente par rapport à l'horizon de la partie (au moins 4000 âmes, ou ce que tu as déjà).
         const tempo = 1 / (1 + price / Math.max(4000, netWorth));
-        const ls = laneScore(it, sc, c, netWorth);
+        const ls = laneScore(it, sc, c, netWorth, before.stats.maxHp);
         const v = ls.value / (cost / 1000) * tempo * popFactor(popPath.get(it.cls), ls.k);
         if (ls.value > 0 && (!pick || v > pick.v)) pick = { it, price, replaces, sold, refund, after, base, sc, v, nextItems };
       }
@@ -1210,7 +1219,7 @@
     const lk = laneK(nw);
     const popNow = new Map(popularFor(state.heroId, minute0, 80).map((p) => [p.item.cls, p.share]));
     const all = rk.list.filter((x) => x.fits && x.value > -0.5).map((x) => {
-      const ls = laneScore(idx.itemByCls.get(x.cls), x, c, nw);
+      const ls = laneScore(idx.itemByCls.get(x.cls), x, c, nw, rk.before.stats.maxHp);
       const perK = x.price > 0 ? ls.value / (x.price / 1000) : ls.value * 10;
       return { ...x, farm: ls.farm, ts: perK * tempo(x) * wrFactor(x) * popFactor(popNow.get(x.cls), lk) };
     });
@@ -1262,6 +1271,8 @@
       const proc = PROCS[x.cls];
       const pros = [...x.story.slice(0, 3)];
       const fo = farmOf(it);
+      const rg = regenOf(it);
+      if (lk > 0 && rg > 0) pros.unshift(`Lane : +${String(rg).replace('.', ',')} PV/s de régénération, environ ${Math.round(rg * LANE_GAP)} PV rendus entre deux échanges. Tu restes plus longtemps sans rentrer à la base.`);
       if (lk > 0 && fo.weapon > 0) pros.unshift(`Farm : +${Math.round(fo.weapon * 100)} % de dégâts d'arme contre les sbires et les monstres, donc plus d'âmes en lane.`);
       const ps = popShare.get(x.cls);
       if (ps && ps.share >= 0.05) pros.push(`Les joueurs l'achètent souvent à ce moment (${Math.round(ps.share * 100)} % des achats).`);
