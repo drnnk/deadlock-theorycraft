@@ -226,7 +226,7 @@
           <div class="score"><b class="${st.dDps > 0.001 ? 'up' : ''}">${st.dDps > 0.001 ? pct(st.dDps) : ''}</b><small>${st.dDps > 0.001 ? 'de dégâts' : ''}</small><small>${st.dEhp > 0.001 ? `survie ${pct(st.dEhp)}` : ''}</small><small>${fmt(st.cumul)} âmes au total</small></div>
         </li>`;
       }).join('')}</ol>
-      <p class="note">Calculé avec tes réglages (durée, distance, priorité). Chaque étape part de la précédente. Plus la partie avance, plus un emplacement vaut cher : l'ordre évite de remplir ton build de petits items. ${steps[0] && S.items.length === 0 ? '' : ''}Quand tu achètes, ajoute l'item à ton build : l'ordre se recalcule.</p>
+      <p class="note">Calculé avec tes réglages (durée, distance, priorité). Chaque étape part de la précédente. Un item moins cher arrive plus tôt : à rentabilité égale, l'ordre le place avant. Plus la partie avance, plus un emplacement vaut cher : l'ordre évite de remplir ton build de petits items. Le farm et la tenue en lane ne sont pas encore comptés. ${steps[0] && S.items.length === 0 ? '' : ''}Quand tu achètes, ajoute l'item à ton build : l'ordre se recalcule.</p>
       <div class="quick"><button data-own="${esc(steps[0].cls)}">J'ai acheté ${esc(steps[0].name)}</button></div>
     </div>`;
   }

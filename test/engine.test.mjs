@@ -87,3 +87,10 @@ test('résistances : empilement multiplicatif', () => {
   const [a, b] = two.map((i) => i.props.BulletResist.v / 100);
   assert.ok(Math.abs(r.stats.bulletRes - (1 - (1 - a) * (1 - b))) < 1e-9);
 });
+
+test('ordre d\'achat : le premier achat est un item à 800 (tempo)', () => {
+  for (const name of ['Haze', 'Rat King', 'Kelvin', 'Abrams', 'Infernus', 'Wraith']) {
+    const path = E.buildPath({ heroId: heroId(name), items: [], souls: 0 }, {}, { steps: 2 });
+    assert.equal(path[0].price, 800, `${name} : ${path[0].name} à ${path[0].price}`);
+  }
+});

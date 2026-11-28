@@ -688,6 +688,7 @@
   }
 
   // Ordre d'achat conseillé : on achète le meilleur item, on recommence, etc.
+  // Les items chers sont pénalisés par le temps qu'il faut pour les payer (tempo).
   // Le coût d'un emplacement augmente avec la partie (la moitié d'un item moyen), pour ne pas remplir
   // le build de petits items. Quand tout est plein, on revend l'item qui rapporte le moins.
   function buildPath(state, ctxIn, opts = {}) {
@@ -729,7 +730,10 @@
         const sc = score(base, after, c.weight);
         const refund = sold ? Math.floor((idx.itemByCls.get(sold)?.cost || 0) / 2) : 0;
         const cost = Math.max(1, price - refund) + (needSlot && free > 0 ? slotPrice : 0);
-        const v = sc.value / (cost / 1000);
+        // Tempo : un item moins cher arrive plus tôt, donc il rapporte plus longtemps. On pénalise le
+        // temps d'attente par rapport à l'horizon de la partie (au moins 4000 âmes, ou ce que tu as déjà).
+        const tempo = 1 / (1 + price / Math.max(4000, netWorth));
+        const v = sc.value / (cost / 1000) * tempo;
         if (sc.value > 0 && (!pick || v > pick.v)) pick = { it, price, replaces, sold, refund, after, base, sc, v, nextItems };
       }
       if (!pick) break;
