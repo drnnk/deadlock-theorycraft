@@ -90,10 +90,15 @@
       </section>
 
       <section class="paper s-ctx">
-        <h2>Profil de combat</h2>
-        <div class="chips">${chip('profile', 'auto', `Auto : ${esc(E.ARCHETYPES[E.autoArchetype(S.heroId)].label)}`)}${Object.entries(E.ARCHETYPES).map(([k, a]) => chip('profile', k, a.label)).join('')}</div>
-        <p class="note" style="margin:6px 0 0"><b>${esc(E.ARCHETYPES[r.ctx.archetype] ? E.ARCHETYPES[r.ctx.archetype].label : '')}</b>${r.ctx.archetypeAuto ? ` (choisi pour ${esc(hero.name)})` : ''} : ${esc(E.ARCHETYPES[r.ctx.archetype] ? E.ARCHETYPES[r.ctx.archetype].desc : '')}. Combat de ${r.ctx.T} s, ${r.ctx.distAuto ? (r.ctx.dists[0][1] >= 0.5 ? 'surtout de près' : 'surtout à distance') : `cible à ${r.ctx.distM} m`}, cible ${t.auto ? 'au même niveau que toi' : t.label.toLowerCase()}.</p>
-        <details class="adv" ${allAuto ? '' : 'open'}><summary>Réglages détaillés (facultatif)</summary>
+        <div class="profile-line"><span class="lbl" style="margin:0">Profil de combat</span>
+          <b>${esc(E.ARCHETYPES[r.ctx.archetype] ? E.ARCHETYPES[r.ctx.archetype].label : '')}</b>
+          <small class="muted">${r.ctx.archetypeAuto ? 'auto' : 'choisi par toi'}</small>
+          <button class="linkbtn" data-toggle-profile="1">${ui.showProfile ? 'fermer' : 'changer'}</button></div>
+        ${ui.showProfile ? `<div class="profiles">
+          <p class="note" style="margin:4px 0 6px">Tu ne sais pas ? Laisse <b>Auto</b> : c'est déjà adapté à ${esc(hero.name)}.</p>
+          ${[['auto', `Auto (${E.ARCHETYPES[E.autoArchetype(S.heroId)].label})`, 'adapté à ton héros']].concat(Object.entries(E.ARCHETYPES).map(([k, a2]) => [k, a2.label, PROFILE_HINT[k]])).map(([k, l, d]) => `<button class="prof ${(c.profile || 'auto') === k ? 'on' : ''}" data-ctx="profile" data-val="${k}"><b>${esc(l)}</b><span>${esc(d)}</span></button>`).join('')}
+          <details class="adv" ${allAuto ? '' : 'open'}><summary>Réglages détaillés (facultatif)</summary>
+
         <div class="group"><div class="lbl">Durée</div><div class="chips">${chip('preset', 'auto', 'Selon le profil')}${Object.entries(E.PRESETS).map(([k, p]) => chip('preset', k, p.label, ` <small>${p.T} s</small>`)).join('')}</div></div>
         <div class="group"><div class="lbl">Distance</div><div class="chips">${chip('distance', 'auto', 'Selon le profil')}${Object.entries(E.DISTANCES).map(([k, p]) => chip('distance', k, p.label, ` <small>${p.m} m</small>`)).join('')}</div></div>
         <div class="group"><div class="lbl">Cible</div><div class="chips">${chip('target', 'auto', 'Auto')}${Object.entries(E.TARGETS).map(([k, p]) => chip('target', k, p.label)).join('')}</div>
@@ -123,6 +128,7 @@
           <button class="btn small ghost" data-reset-ctx="1" style="margin-top:8px">Valeurs par défaut</button>
         </details>
         </details>
+        </div>` : ''}
       </section>
 
       <section class="paper s-build">
@@ -140,6 +146,14 @@
 
 `;
   }
+  const PROFILE_HINT = {
+    bruiser: 'je fonce au contact et j\'encaisse',
+    tank: 'je protège l\'équipe, je dure longtemps',
+    tireur: 'je tire de loin',
+    assassin: 'je surprends, je tue vite, je repars',
+    mage: 'je joue surtout avec mes sorts',
+    polyvalent: 'un peu de tout',
+  };
   function field(key, label, mult) {
     return `<label for="f-${key}">${label}</label><input id="f-${key}" type="number" data-field="${key}" data-mult="${mult}" value="${+(S.ctx[key] * mult).toFixed(2)}">`;
   }
@@ -628,6 +642,7 @@
     if (d.ctx) { S.ctx[d.ctx] = d.val; profilesCache = null; render(); return; }
     if (d.resetCtx) { S.ctx = { ...E.DEFAULT_CTX }; profilesCache = null; render(); return; }
     if (d.style) { S.style = d.style; render(); return; }
+    if (d.toggleProfile) { ui.showProfile = !ui.showProfile; render(); return; }
     if (d.export) { dlgKind = 'export'; openExport(); return; }
     if (d.copycode) {
       const done = () => { t.textContent = 'Code copié ✓'; setTimeout(() => { t.textContent = 'Copier le code pour le jeu'; }, 1500); };

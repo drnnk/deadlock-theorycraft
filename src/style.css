@@ -310,3 +310,13 @@ footer { text-align: center; font-size: 13px; color: #aab6cf; padding: 10px 16px
 .chart .ax.t { font-weight: 700; }
 .chart .lb { font: 700 13px var(--font-ui); fill: var(--ink); paint-order: stroke; stroke: var(--paper); stroke-width: 3px; }
 .chart .dot:hover circle:nth-of-type(2) { r: 8; }
+
+.s-ctx { padding: 10px 14px; }
+.profile-line { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 17px; }
+.profile-line .lbl { font-size: 13px; text-transform: uppercase; letter-spacing: .12em; color: var(--ink-soft); }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--ink); text-decoration: underline; font-weight: 700; min-height: 28px; }
+.profiles { display: grid; gap: 6px; margin-top: 6px; }
+.prof { display: flex; flex-direction: column; align-items: flex-start; text-align: left; border: 2px solid var(--paper-edge); background: rgba(255, 255, 255, .3); color: var(--ink); border-radius: 6px; padding: 6px 10px; }
+.prof span { font-size: 14px; color: var(--ink-soft); }
+.prof.on { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+.prof.on span { color: var(--paper2); }
