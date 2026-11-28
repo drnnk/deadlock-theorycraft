@@ -66,7 +66,7 @@ a { color: var(--focus); }
   .layout { grid-template-columns: minmax(0, 1fr); }
   /* Sur petit écran : héros et âmes, puis le classement, puis le reste. */
   .layout > .side { display: contents; }
-  .s-hero { order: 1; } .board { order: 2; } .s-build { order: 3; } .s-spells { order: 4; } .s-ctx { order: 5; }
+  .s-hero { order: 1; } .s-ctx { order: 2; } .board { order: 3; } .s-build { order: 4; } .s-spells { order: 5; }
 }
 @media (max-width: 600px) {
   .layout { padding: 12px 10px; gap: 12px; }

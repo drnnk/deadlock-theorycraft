@@ -70,7 +70,7 @@
     }).join('');
 
     const c = S.ctx;
-    const allAuto = c.preset === 'auto' && c.distance === 'auto' && c.target === 'auto' && !c.targetOverride;
+    const allAuto = c.preset === 'auto' && c.distance === 'auto' && c.target === 'auto' && !c.targetOverride && c.weight === E.DEFAULT_CTX.weight && c.accuracy === E.DEFAULT_CTX.accuracy;
     const chip = (key, val, label, extra = '') => `<button class="chip ${c[key] === val ? 'on' : ''}" data-ctx="${key}" data-val="${esc(val)}">${label}${extra}</button>`;
     const t = r.target;
     $('#side').innerHTML = `
@@ -89,29 +89,17 @@
         <div class="quick">${[-500, 500, 1000, 3200].map((d) => `<button data-souls="${d}">${d > 0 ? '+' : ''}${d}</button>`).join('')}<button data-souls="reset">0</button></div>
       </section>
 
-      <section class="paper s-build">
-        <h2>Ton build <span class="muted">(${S.items.length}/${S.ctx.maxSlots})</span></h2>
-        <div class="slots">${slots.join('')}</div>
-        <div class="invest">${inv}</div>
-        <div class="quick" style="margin-top:10px"><button data-open="shop">+ Ajouter un item possédé</button>${S.items.length ? '<button data-clear="1">Vider</button>' : ''}</div>
-      </section>
-
-      <section class="paper s-spells">
-        <h2>Sorts</h2>
-        <div class="abilities">${abil}</div>
-        <p class="note" style="margin:8px 0 0">Les ronds = améliorations achetées avec tes points de sort.</p>
-      </section>
-
       <section class="paper s-ctx">
-        <h2>Réglages du combat</h2>
-        <p class="note" style="margin:0">${allAuto ? 'Tout est réglé automatiquement pour ton héros, tu n\'as rien à toucher : ' : 'Réglages personnalisés : '}combat de ${r.ctx.T} s, ${r.ctx.distAuto ? (r.ctx.dists[0][1] > 0.5 ? 'surtout de près (fusil à pompe)' : 'à mi-distance la plupart du temps') : `cible à ${r.ctx.distM} m`}, cible ${t.auto ? 'au même niveau que toi' : t.label.toLowerCase()}.</p>
-        <details class="adv" ${allAuto ? '' : 'open'}><summary>Changer les réglages (facultatif)</summary>
-        <div class="group"><div class="lbl">Durée</div><div class="chips">${chip('preset', 'auto', 'Auto', ` <small>${E.AUTO_FIGHT.T} s</small>`)}${Object.entries(E.PRESETS).map(([k, p]) => chip('preset', k, p.label, ` <small>${p.T} s</small>`)).join('')}</div></div>
-        <div class="group"><div class="lbl">Distance</div><div class="chips">${chip('distance', 'auto', 'Auto')}${Object.entries(E.DISTANCES).map(([k, p]) => chip('distance', k, p.label, ` <small>${p.m} m</small>`)).join('')}</div></div>
+        <h2>Profil de combat</h2>
+        <div class="chips">${chip('profile', 'auto', `Auto : ${esc(E.ARCHETYPES[E.autoArchetype(S.heroId)].label)}`)}${Object.entries(E.ARCHETYPES).map(([k, a]) => chip('profile', k, a.label)).join('')}</div>
+        <p class="note" style="margin:6px 0 0"><b>${esc(E.ARCHETYPES[r.ctx.archetype] ? E.ARCHETYPES[r.ctx.archetype].label : '')}</b>${r.ctx.archetypeAuto ? ` (choisi pour ${esc(hero.name)})` : ''} : ${esc(E.ARCHETYPES[r.ctx.archetype] ? E.ARCHETYPES[r.ctx.archetype].desc : '')}. Combat de ${r.ctx.T} s, ${r.ctx.distAuto ? (r.ctx.dists[0][1] >= 0.5 ? 'surtout de près' : 'surtout à distance') : `cible à ${r.ctx.distM} m`}, cible ${t.auto ? 'au même niveau que toi' : t.label.toLowerCase()}.</p>
+        <details class="adv" ${allAuto ? '' : 'open'}><summary>Réglages détaillés (facultatif)</summary>
+        <div class="group"><div class="lbl">Durée</div><div class="chips">${chip('preset', 'auto', 'Selon le profil')}${Object.entries(E.PRESETS).map(([k, p]) => chip('preset', k, p.label, ` <small>${p.T} s</small>`)).join('')}</div></div>
+        <div class="group"><div class="lbl">Distance</div><div class="chips">${chip('distance', 'auto', 'Selon le profil')}${Object.entries(E.DISTANCES).map(([k, p]) => chip('distance', k, p.label, ` <small>${p.m} m</small>`)).join('')}</div></div>
         <div class="group"><div class="lbl">Cible</div><div class="chips">${chip('target', 'auto', 'Auto')}${Object.entries(E.TARGETS).map(([k, p]) => chip('target', k, p.label)).join('')}</div>
           <div class="note" style="margin-top:4px">${t.auto ? 'Auto : même nombre d\'âmes que toi. ' : ''}${fmt(t.hp)} PV · armure balles ${fmt(t.bulletRes * 100)} % · résistance spirit ${fmt(t.spiritRes * 100)} %${t.estimated ? ' (estimation)' : ''}</div></div>
         <div class="group"><div class="lbl">Priorité</div>
-          <div class="range"><span>Dégâts</span><input type="range" id="weight" min="0" max="1" step="0.05" value="${c.weight}" aria-label="Priorité dégâts ou survie"><span>Survie</span></div>
+          <div class="range"><span>Dégâts</span><input type="range" id="weight" min="0" max="1" step="0.05" value="${r.ctx.weight}" aria-label="Priorité dégâts ou survie"><span>Survie</span></div>
         </div>
         <details class="adv"><summary>Encore plus de réglages</summary>
           <div class="fields">
@@ -135,7 +123,22 @@
           <button class="btn small ghost" data-reset-ctx="1" style="margin-top:8px">Valeurs par défaut</button>
         </details>
         </details>
-      </section>`;
+      </section>
+
+      <section class="paper s-build">
+        <h2>Ton build <span class="muted">(${S.items.length}/${S.ctx.maxSlots})</span></h2>
+        <div class="slots">${slots.join('')}</div>
+        <div class="invest">${inv}</div>
+        <div class="quick" style="margin-top:10px"><button data-open="shop">+ Ajouter un item possédé</button>${S.items.length ? '<button data-clear="1">Vider</button>' : ''}</div>
+      </section>
+
+      <section class="paper s-spells">
+        <h2>Sorts</h2>
+        <div class="abilities">${abil}</div>
+        <p class="note" style="margin:8px 0 0">Les ronds = améliorations achetées avec tes points de sort.</p>
+      </section>
+
+`;
   }
   function field(key, label, mult) {
     return `<label for="f-${key}">${label}</label><input id="f-${key}" type="number" data-field="${key}" data-mult="${mult}" value="${+(S.ctx[key] * mult).toFixed(2)}">`;
@@ -235,7 +238,7 @@
           <div class="score"><b class="${st.dDps > 0.001 ? 'up' : ''}">${st.dDps > 0.001 ? pct(st.dDps) : ''}</b><small>${st.dDps > 0.001 ? 'de dégâts' : ''}</small><small>${st.dEhp > 0.001 ? `survie ${pct(st.dEhp)}` : ''}</small><small>${fmt(st.cumul)} âmes au total</small></div>
         </li>`;
       }).join('')}</ol>
-      <p class="note">Calculé pour ton héros (réglages automatiques sauf si tu les changes). Chaque étape part de la précédente. Un item moins cher arrive plus tôt : à rentabilité égale, l'ordre le place avant. Plus la partie avance, plus un emplacement vaut cher : l'ordre évite de remplir ton build de petits items. Le farm et la tenue en lane ne sont pas encore comptés. ${steps[0] && S.items.length === 0 ? '' : ''}Quand tu achètes, ajoute l'item à ton build : l'ordre se recalcule.</p>
+      <p class="note">Calculé pour ton héros et son profil de combat (à gauche). Chaque étape part de la précédente. Un item moins cher arrive plus tôt : à rentabilité égale, l'ordre le place avant. Plus la partie avance, plus un emplacement vaut cher : l'ordre évite de remplir ton build de petits items. Le farm et la tenue en lane ne sont pas encore comptés. ${steps[0] && S.items.length === 0 ? '' : ''}Quand tu achètes, ajoute l'item à ton build : l'ordre se recalcule.</p>
       <div class="quick"><button data-own="${esc(steps[0].cls)}">J'ai acheté ${esc(steps[0].name)}</button><button data-export="1">Recréer ce build en jeu</button></div>
     </div>`;
   }

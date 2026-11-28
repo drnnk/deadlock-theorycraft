@@ -37,7 +37,7 @@
     late: { label: 'Fin', souls: 45000, bulletRes: 0.3, spiritRes: 0.3 },
   };
   const DEFAULT_CTX = {
-    preset: 'auto', distance: 'auto', target: 'auto',
+    preset: 'auto', distance: 'auto', target: 'auto', profile: 'auto',
     accuracy: 0.6, headshot: 0.2, // % des balles qui touchent ; % des balles touchées qui sont des tirs à la tête
     hpAbove65: 0.5, hpBelow50: 0.3, enemyAbove50: 0.5, // fractions du combat (valeurs moyennes)
     incomingBullet: 0.5, // part des dégâts reçus qui sont des balles
@@ -437,18 +437,56 @@
   }
 
   // ---------------------------------------------------------------- calcul complet d'un build
-  function resolveCtx(ctx) {
+  // Profils de combat : un seul réglage simple, choisi automatiquement selon le héros.
+  const ARCHETYPES = {
+    bruiser: { label: 'Bruiser', T: 12, dists: [[8, 0.6], [22, 0.4]], accuracy: 0.65, weight: 0.45, desc: 'combats longs au contact, tu encaisses beaucoup' },
+    tank: { label: 'Tank', T: 14, dists: [[8, 0.5], [22, 0.5]], accuracy: 0.6, weight: 0.35, desc: 'combats longs, tu encaisses pour l\'équipe' },
+    tireur: { label: 'Tireur', T: 8, dists: [[8, 0.2], [22, 0.6], [32, 0.2]], accuracy: 0.55, weight: 0.6, desc: 'tu tires à distance, combats moyens' },
+    assassin: { label: 'Assassin', T: 5, dists: [[8, 0.6], [22, 0.4]], accuracy: 0.6, weight: 0.7, desc: 'tu entres, tu fais mal vite, tu ressors' },
+    mage: { label: 'Mage', T: 8, dists: [[8, 0.3], [22, 0.7]], accuracy: 0.55, weight: 0.6, desc: 'dégâts de sorts à mi-distance' },
+    polyvalent: { label: 'Polyvalent', T: 10, dists: [[8, 0.35], [22, 0.65]], accuracy: 0.6, weight: 0.5, desc: 'un peu de tout' },
+  };
+  let archCache = null;
+  function autoArchetype(heroId) {
+    if (!archCache) {
+      archCache = new Map();
+      for (const r of heroProfiles(15000, { profile: 'none' })) {
+        const key = r.role.startsWith('Bruiser') ? 'bruiser' : r.role.startsWith('Tank') ? 'tank' : r.role.startsWith('Tireur') ? 'tireur'
+          : r.role.startsWith('Assassin') ? (r.style === 'Arme (AD)' ? 'assassin' : 'mage') : r.role === 'Mage' ? 'mage' : 'polyvalent';
+        archCache.set(r.id, key);
+      }
+    }
+    return archCache.get(heroId) || 'polyvalent';
+  }
+  function resolveCtx(ctx, heroId) {
     const c = { ...DEFAULT_CTX, ...(ctx || {}) };
-    c.T = c.fightTime || (PRESETS[c.preset] || AUTO_FIGHT).T;
-    if (c.distance === 'auto') { c.distM = null; c.dists = null; }
-    else { c.distM = c.distanceM || (DISTANCES[c.distance] || DISTANCES.moyenne).m; c.dists = [[c.distM, 1]]; }
+    let arch = null;
+    if (heroId != null && c.profile !== 'none') {
+      c.archetype = !c.profile || c.profile === 'auto' ? autoArchetype(heroId) : c.profile;
+      c.archetypeAuto = !c.profile || c.profile === 'auto';
+      arch = ARCHETYPES[c.archetype] || null;
+    }
+    c.T = c.fightTime || (c.preset === 'auto' && arch ? arch.T : (PRESETS[c.preset] || AUTO_FIGHT).T);
+    if (c.distance === 'auto') {
+      c.distM = null; c.dists = null;
+      if (arch) {
+        const h = idx.heroById.get(heroId);
+        c.dists = h && (h.weapon.bullets || 1) >= 4 ? [[8, 0.75], [22, 0.25]] : arch.dists; // fusil à pompe : de près quoi qu'il arrive
+        c.distM = Math.round(c.dists.reduce((a, [d, w]) => a + d * w, 0)); c.distAuto = true;
+      }
+    } else { c.distM = c.distanceM || (DISTANCES[c.distance] || DISTANCES.moyenne).m; c.dists = [[c.distM, 1]]; }
+    // valeurs du profil, sauf si tu les as changées toi-même
+    if (arch) {
+      if (c.accuracy === DEFAULT_CTX.accuracy) c.accuracy = arch.accuracy;
+      if (c.weight === DEFAULT_CTX.weight) c.weight = arch.weight;
+    }
     return c;
   }
 
   function compute(state, ctxIn) {
     const hero = idx.heroById.get(state.heroId);
     if (!hero) throw new Error('Héros inconnu');
-    const c = resolveCtx(ctxIn);
+    const c = resolveCtx(ctxIn, state.heroId);
     if (!c.dists) { c.dists = autoDists(hero); c.distM = Math.round(c.dists.reduce((a, [d, w]) => a + d * w, 0)); c.distAuto = true; }
     const items = (state.items || []).map((cls) => idx.itemByCls.get(cls)).filter(Boolean);
     const spent = items.reduce((a, i) => a + i.cost, 0);
@@ -730,7 +768,7 @@
   const fmtPct = (x) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(0)} %`;
 
   function rank(state, ctxIn) {
-    const c = resolveCtx(ctxIn);
+    const c = resolveCtx(ctxIn, state.heroId);
     const owned = state.items || [];
     const before = compute(state, c);
     const slotsUsed = owned.length;
@@ -773,7 +811,7 @@
   };
   function buildPath(state, ctxIn, opts = {}) {
     const style = STYLES[opts.style || 'auto'] || STYLES.auto;
-    const c = resolveCtx(style.weight === null ? ctxIn : { ...(ctxIn || {}), weight: style.weight });
+    const c = resolveCtx(style.weight === null ? ctxIn : { ...(ctxIn || {}), weight: style.weight }, state.heroId);
     const maxSteps = opts.steps || 12;
     const cap = opts.maxNetWorth || 50000;
     let items = [...(state.items || [])];
@@ -837,7 +875,7 @@
         affordableNow: cumul <= (state.souls || 0),
       });
     }
-    if (opts.withFinal) steps.final = compute({ ...state, items, netWorth }, resolveCtx(ctxIn));
+    if (opts.withFinal) steps.final = compute({ ...state, items, netWorth }, ctxIn);
     return steps;
   }
 
@@ -854,7 +892,7 @@
 
   // Revente : vendre un item possédé (50 % remboursés) pour en acheter un autre.
   function sellOptions(state, ctxIn, top = 8) {
-    const c = resolveCtx(ctxIn);
+    const c = resolveCtx(ctxIn, state.heroId);
     const owned = state.items || [];
     const before = compute(state, c);
     const out = [];
@@ -888,7 +926,7 @@
   // Profil de chaque héros sans item : part arme / sorts, gain par point de spirit, solidité,
   // et où les joueurs mettent leurs âmes (statistiques réelles si disponibles).
   function heroProfiles(netWorth = 15000, ctxIn) {
-    const c = resolveCtx({ ...(ctxIn || {}), preset: 'teamfight', target: 'auto' });
+    const c = resolveCtx({ ...(ctxIn || {}), preset: 'teamfight', target: 'auto', profile: 'none' });
     const rows = G.heroes.map((h) => {
       const tiers = h.abilities.map(() => 1);
       const r = compute({ heroId: h.id, items: [], netWorth, abilityTiers: tiers }, c);
@@ -983,7 +1021,7 @@
     buildCode,
     heroProfiles, popularFor, playerSlotShare, buildPath, compareStyles, STYLES,
     init, compute, stageFor, rank, sellOptions, coverage, itemStatus, priceFor, weaponCore, investBonus, heroLevel, targetFor,
-    PRESETS, DISTANCES, TARGETS, AUTO_FIGHT, autoDists, DEFAULT_CTX, PROCS, UNITS_PER_M, RELOAD_EXTRA,
+    PRESETS, DISTANCES, TARGETS, AUTO_FIGHT, autoDists, ARCHETYPES, autoArchetype, DEFAULT_CTX, PROCS, UNITS_PER_M, RELOAD_EXTRA,
     get data() { return G; }, idx,
   };
   return api;
