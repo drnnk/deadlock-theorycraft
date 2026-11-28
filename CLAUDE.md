@@ -27,6 +27,7 @@ courtes, concrètes, en français. Jamais de tiret cadratin.
   l'utilisateur envoie une mesure du sandbox, en faire un test dans `test/engine.test.mjs`.
 
 - Objets actifs : modèle générique (activeMods / activeExtra) en valeur moyenne, utilisés dès qu'ils sont prêts ; 1er actif 90 %, 2e 55 %, 3e+ 30 % ; avertissement dès le 2e.
+- Phase de lane (`laneScore`, jusqu'à 4000 âmes investies) : poids des dégâts relevé (+0,3, max 0,85), farm compté (`NonPlayerBonusWeaponPower`), part d'achat des joueurs en bonus (`popFactor`). Utilisée par l'atelier et l'ordre d'achat.
 - Deux réglages distincts : profil de combat (ARCHETYPES : durée, distance, priorité, part de vitalité) = comment on joue ; type de dégâts (STYLES : ad / ap / hybride, auto d'après les joueurs) = quels arbres d'items.
 
 ## Prochaines étapes

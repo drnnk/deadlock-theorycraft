@@ -772,6 +772,27 @@
     return { price: Math.max(0, item.cost - discount), replaces: ownedComps };
   }
 
+  // Phase de lane (environ les 3 premiers items) : ce n'est pas un duel à mort. On s'échange des tirs et
+  // on farm. Donc les dégâts comptent plus, les PV moins (ils pèsent trop en % sur une petite barre de vie),
+  // le farm compte (dégâts contre sbires et monstres) et on fait plus confiance aux choix des joueurs.
+  // L'effet diminue avec le total investi et disparaît vers 4000 âmes.
+  const LANE_END = 4000;
+  const laneK = (nw) => clamp((LANE_END - nw) / (LANE_END - 800), 0, 1);
+  function farmOf(it) {
+    const p = it.props || {};
+    return { weapon: (p.NonPlayerBonusWeaponPower?.v || 0) / 100, resist: (p.NonPlayerBulletResist?.v || 0) / 100 };
+  }
+  function laneWeight(c, nw) { const k = laneK(nw); return c.weight + (Math.min(0.85, c.weight + 0.3) - c.weight) * k; }
+  function laneScore(it, sc, c, nw) {
+    const k = laneK(nw);
+    if (!k) return { value: sc.value, k: 0, farm: 0 };
+    const wL = laneWeight(c, nw);
+    const f = farmOf(it);
+    const farm = k * (0.4 * f.weapon + 0.1 * f.resist);
+    return { value: wL * sc.dDps + (1 - wL) * sc.dEhp + farm, k, farm };
+  }
+  const popFactor = (share, k) => 1 + k * Math.min(0.5, (share || 0) * 1.5);
+
   function score(before, after, weight) {
     const dDps = before.totals.total > 0 ? after.totals.total / before.totals.total - 1 : 0;
     const dEhp = before.totals.ehp > 0 ? after.totals.ehp / before.totals.ehp - 1 : 0;
@@ -959,8 +980,10 @@
       let pick = null;
       const baseCache = new Map();
       // Bruiser : au moins une part minimale d'âmes en vitalité
+      const popPath = laneK(netWorth) > 0 ? new Map(popularFor(state.heroId, Math.max(0.5, (netWorth + 800) / c.soulsPerMin), 80).map((p) => [p.item.cls, p.share])) : new Map();
       const vitSpent = items.reduce((a, x) => a + (idx.itemByCls.get(x)?.slot === 'vitality' ? idx.itemByCls.get(x).cost : 0), 0);
-      const needVit = style.minVit && vitSpent < style.minVit * netWorth;
+      // (pas pendant les 2 premiers items de lane : on y prend d'abord dégâts et farm)
+      const needVit = style.minVit && laneK(netWorth) <= 0.5 && vitSpent < style.minVit * netWorth;
       for (const it of G.items) {
         if (it.legendary || items.includes(it.cls)) continue;
         if (style.slots && !style.slots.includes(it.slot)) continue;
@@ -983,8 +1006,9 @@
         // Tempo : un item moins cher arrive plus tôt, donc il rapporte plus longtemps. On pénalise le
         // temps d'attente par rapport à l'horizon de la partie (au moins 4000 âmes, ou ce que tu as déjà).
         const tempo = 1 / (1 + price / Math.max(4000, netWorth));
-        const v = sc.value / (cost / 1000) * tempo;
-        if (sc.value > 0 && (!pick || v > pick.v)) pick = { it, price, replaces, sold, refund, after, base, sc, v, nextItems };
+        const ls = laneScore(it, sc, c, netWorth);
+        const v = ls.value / (cost / 1000) * tempo * popFactor(popPath.get(it.cls), ls.k);
+        if (ls.value > 0 && (!pick || v > pick.v)) pick = { it, price, replaces, sold, refund, after, base, sc, v, nextItems };
       }
       if (!pick) break;
       cumul += pick.price - pick.refund;
@@ -1183,7 +1207,13 @@
     // Recommandation = gain calculé × tempo × ce que montrent les victoires des joueurs (si l'écart est fiable :
     // +1 point de victoire = +4 % de score, plafonné à ±40 %).
     const wrFactor = (x) => { const r = wr0.get(idx.itemByCls.get(x.cls)?.id); return r && r.reliable ? 1 + clamp(r.delta * 4, -0.4, 0.4) : 1; };
-    const all = rk.list.filter((x) => x.fits && x.value > -0.5).map((x) => ({ ...x, ts: x.perK * tempo(x) * wrFactor(x) }));
+    const lk = laneK(nw);
+    const popNow = new Map(popularFor(state.heroId, minute0, 80).map((p) => [p.item.cls, p.share]));
+    const all = rk.list.filter((x) => x.fits && x.value > -0.5).map((x) => {
+      const ls = laneScore(idx.itemByCls.get(x.cls), x, c, nw);
+      const perK = x.price > 0 ? ls.value / (x.price / 1000) : ls.value * 10;
+      return { ...x, farm: ls.farm, ts: perK * tempo(x) * wrFactor(x) * popFactor(popNow.get(x.cls), lk) };
+    });
     // Tempo : on ne propose pas un item qui coûte plus que la moitié de ce que tu as déjà investi
     // (au début : seulement des items à 800, ou une amélioration à prix réduit).
     const cap = Math.max(800, Math.floor(nw / 2));
@@ -1231,11 +1261,14 @@
       const it = idx.itemByCls.get(x.cls);
       const proc = PROCS[x.cls];
       const pros = [...x.story.slice(0, 3)];
+      const fo = farmOf(it);
+      if (lk > 0 && fo.weapon > 0) pros.unshift(`Farm : +${Math.round(fo.weapon * 100)} % de dégâts d'arme contre les sbires et les monstres, donc plus d'âmes en lane.`);
       const ps = popShare.get(x.cls);
       if (ps && ps.share >= 0.05) pros.push(`Les joueurs l'achètent souvent à ce moment (${Math.round(ps.share * 100)} % des achats).`);
       const wrr = wrMap.get(it.id);
 
       const cons = [];
+      if (lk > 0 && fo.weapon < 0) cons.push(`Farm plus lent : ${Math.round(fo.weapon * 100)} % de dégâts d'arme contre les sbires et les monstres.`);
       if (x.dDps < 0.005) cons.push('Ne t\'apporte presque aucun dégât.');
       if (x.dEhp < 0.005) cons.push('Ne te rend pas plus solide.');
       if (x.price > cheapest) cons.push(`Plus cher : environ ${((x.price - cheapest) / c.soulsPerMin).toFixed(1).replace('.', ',')} min de farm de plus que l'option la moins chère.`);
@@ -1283,7 +1316,7 @@
       wrInfo: (() => { const r = wr0.get(idx.itemByCls.get(x.cls)?.id); return r ? { delta: r.delta, wr: r.wr, n: r.n, reliable: r.reliable } : null; })(),
     }));
     const cloud = all.map((x) => ({ cls: x.cls, name: x.name, slot: x.slot, price: x.price, dDps: x.dDps, dEhp: x.dEhp, ts: x.ts, inCap: x.price <= cap, active: idx.itemByCls.get(x.cls)?.active }));
-    return { step: owned.length + 1, netWorth: nw, minute, before: rk.before, options, others, free, cap, cloud, weight: c.weight };
+    return { step: owned.length + 1, netWorth: nw, minute, before: rk.before, options, others, free, cap, cloud, weight: c.weight, lane: lk > 0 ? { k: lk, weight: laneWeight(c, nw) } : null };
   }
 
   // Revente : vendre un item possédé (50 % remboursés) pour en acheter un autre.

@@ -152,3 +152,12 @@ test('même prix, autre choix : un item à 1600 est comparé à deux items moins
   assert.ok(bd && bd.items.length >= 2);
   assert.ok(bd.spent <= 1600);
 });
+
+test('phase de lane : le 1er item privilégie dégâts et farm, et l\'effet disparaît vers 4000 âmes', () => {
+  const st = E.stepOptions({ heroId: heroId('Rat King'), items: [], souls: 0 }, {});
+  assert.ok(st.lane && st.lane.k === 1);
+  assert.notEqual(E.idx.itemByCls.get(st.options[0].cls).slot, 'vitality', `1er choix : ${st.options[0].name}`);
+  assert.ok(st.options.find((o) => o.cls === 'upgrade_non_player_bonus')?.pros.some((p) => /Farm/.test(p)), 'Monster Rounds : farm expliqué');
+  const late = E.stepOptions({ heroId: heroId('Rat King'), items: ['upgrade_health', 'upgrade_headshot_booster', 'upgrade_close_range', 'upgrade_non_player_bonus'], souls: 0 }, {}); // 3200 investies + 800 = 4000
+  assert.equal(late.lane, null);
+});
