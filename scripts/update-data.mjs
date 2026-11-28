@@ -89,7 +89,7 @@ function slimAbility(a) {
     type: a.ability_type || null,
     props: slimProps(a.properties),
     upgrades: (a.upgrades || []).map((u) => (u.property_upgrades || []).map((p) => ({ name: p.name, bonus: num(p.bonus), kind: p.upgrade_type || null }))),
-    desc: stripHtml((a.tooltip_details?.info_sections || []).map((s) => s.loc_string || '').join(' ')).slice(0, 400),
+    desc: stripHtml((a.tooltip_details?.info_sections || []).map((s) => s.loc_string || '').join(' ')).slice(0, 1500),
   };
 }
 

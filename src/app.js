@@ -62,8 +62,8 @@
     const abil = hero.abilities.map((a, k) => {
       const t = S.abilityTiers[k] ?? 0;
       return `<div class="ab ${S.imbue === k ? 'imbued' : ''}">
-        ${a.img ? `<img src="${esc(a.img)}" alt="">` : ''}
-        <div class="n">${esc(a.name)}</div>
+        <button class="ab-open" data-goab="${k}" title="Voir le détail de ${esc(a.name)}">${a.img ? `<img src="${esc(a.img)}" alt="">` : ''}
+        <div class="n">${esc(a.name)}</div></button>
         <div class="pips" role="group" aria-label="Améliorations de ${esc(a.name)}">${[1, 2, 3].map((n) => `<button class="${t >= n ? 'on' : ''}" data-tier="${k}:${n}" aria-label="Palier ${n}"></button>`).join('')}</div>
         <button class="imb" data-imbue="${k}">${S.imbue === k ? 'imprégné ✓' : 'imprégner'}</button>
       </div>`;
@@ -416,29 +416,73 @@
       </div>`).join('')}</div>` : '<p class="note">Aucune revente rentable avec tes âmes actuelles.</p>'}`;
   }
 
+  // Sorts : une grande carte par sort, avec tout le détail.
+  const fmtN = (v) => (Number.isFinite(v) ? v.toLocaleString('fr-FR', { maximumFractionDigits: 3 }) : '');
+  const humanize = (k) => k.replace(/^Ability/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
+  const unitOf = (p, k) => (p && p.pct) || /Percent|Pct/.test(k) ? ' %' : (p && p.m) ? ' m' : (p && /cooldown|duration|cast/.test(p.c || '')) || /Duration|Cooldown|Time|Delay/.test(k) ? ' s' : '';
   function viewSpells(hero, r) {
     const rk = lastRank && lastRank.before.hero.id === hero.id ? lastRank : E.rank(S, S.ctx);
     const cards = r.abilities.map((a, k) => {
+      const ab = hero.abilities[k];
+      const tier = S.abilityTiers[k] ?? 0;
+      // toutes les valeurs : celles du sort + celles que les améliorations ajoutent
+      const keys = new Set(Object.keys(ab.props).filter((x) => ab.props[x].l && ab.props[x].v !== 0 && ab.props[x].v !== -1));
+      ab.upgrades.forEach((u) => u.forEach((x) => keys.add(x.name)));
+      const lineByKey = new Map(a.lines.map((l) => [l.key, l]));
+      const rows = [...keys].map((key) => {
+        const p = ab.props[key];
+        const label = (p && p.l) || humanize(key);
+        const unit = unitOf(p, key);
+        const tiers = [0, 1, 2].map((t) => {
+          const u = (ab.upgrades[t] || []).find((x) => x.name === key);
+          if (!u || u.bonus === null) return '';
+          const pre = u.kind === 'EAddToScale' ? 'bonus +' : u.kind === 'EMultiplyBase' || u.kind === 'EMultiplyScale' ? '×' : u.bonus > 0 ? '+' : '';
+          return `<span class="${t < tier ? 'up' : ''}">${pre}${fmtN(u.bonus)}${u.kind === 'EAddToScale' ? '' : unit}</span>`;
+        });
+        const l = lineByKey.get(key);
+        const scale = p && p.ss ? `+ ${fmtN(p.ss)} × ${l && l.statL ? l.statL : (p.st === 'EBaseWeaponDamageIncrease' ? '% dégâts d\'arme' : p.st === 'ELevelUpBoons' ? 'niveaux' : 'spirit')}` : '';
+        const now = l ? `${fmt(l.value, 1)}${l.perSec ? ' /s' : ''}` : '';
+        return `<tr><td>${esc(label)}</td><td class="n">${p ? fmtN(p.v) + unit : '—'}</td><td><small>${esc(scale)}</small></td>${tiers.map((x) => `<td class="n">${x}</td>`).join('')}<td class="n"><b>${now}</b></td></tr>`;
+      }).join('');
       const best = rk.list.filter((x) => x.affordable || x.wait < 6)
         .map((x) => ({ x, d: x.abilityDelta[k].before > 0 ? x.abilityDelta[k].after / x.abilityDelta[k].before - 1 : 0 }))
-        .filter((o) => o.d > 0.005).sort((a2, b2) => b2.d / Math.max(1, b2.x.price) - a2.d / Math.max(1, a2.x.price)).slice(0, 4);
-      return `<div class="card">
-        <div class="mini">${a.img ? `<img src="${esc(a.img)}" alt="" style="background:var(--label);border-radius:50%;padding:3px">` : ''}<h3 style="margin:0">${esc(a.name)}${a.isUlt ? ' (ultime)' : ''}</h3></div>
-        ${a.lines.length ? a.lines.map((l) => `<div class="stat"><span>${esc(l.label)}${l.perSec ? ' /s' : ''}</span><b>${fmt(l.value, 1)} <small class="muted">(${fmt(l.base, 1)}${l.scale ? ` + ${l.scale} × ${fmt(l.statV, 0)} ${esc(l.statL)}` : ''})</small></b></div>`).join('') : '<p class="note">Pas de dégâts directs détectés.</p>'}
-        <div class="stat"><span>Dégâts par lancer</span><b>${fmt(a.perCast)}</b></div>
-        ${a.cc.hard ? `<div class="stat"><span>Étourdit / immobilise</span><b>${fmt(a.cc.hard, 2)} s</b></div>` : ''}
-        ${a.cc.sleep ? `<div class="stat"><span>Endort</span><b>${fmt(a.cc.sleep, 2)} s</b></div>` : ''}
-        ${a.cc.slowPct ? `<div class="stat"><span>Ralentit</span><b>−${fmt(a.cc.slowPct * 100)} % pendant ${fmt(a.cc.slowTime, 1)} s</b></div>` : ''}
-        ${a.heal.flat || a.heal.regen || a.heal.fromDmg ? `<div class="stat"><span>Soin</span><b>${[a.heal.flat ? fmt(a.heal.flat) + ' par lancer' : '', a.heal.regen ? fmt(a.heal.regen, 1) + ' PV/s' : '', a.heal.fromDmg ? fmt(a.heal.fromDmg * 100) + ' % des dégâts' : ''].filter(Boolean).join(', ')}</b></div>` : ''}
-        <div class="stat"><span>Recharge</span><b>${a.cd ? `${fmt(a.cdEff, 1)} s${a.cdr ? ` (−${fmt(a.cdr * 100)} %)` : ''}` : '—'}</b></div>
-        <div class="stat"><span>Lancers en ${r.ctx.T} s</span><b>${a.casts}${a.charges > 1 ? ` (${a.charges} charges)` : ''}</b></div>
-        <div class="stat"><span>Total</span><b>${fmt(a.raw)}</b></div>
-        ${best.length ? `<p class="note" style="margin:8px 0 2px"><b>Meilleurs achats pour ce sort :</b></p>${best.map((o) => `<div class="stat"><span>${esc(o.x.name)} <small class="muted">${fmt(o.x.price)}</small></span><b class="up">${pct(o.d)}</b></div>`).join('')}` : ''}
+        .filter((o) => o.d > 0.005).sort((a2, b2) => b2.d / Math.max(1, b2.x.price) - a2.d / Math.max(1, a2.x.price)).slice(0, 5);
+      const stat = (l, v) => `<div class="stat"><span>${l}</span><b>${v}</b></div>`;
+      return `<div class="card spell" id="spell-${k}">
+        <div class="spell-head">${a.img ? `<img src="${esc(a.img)}" alt="">` : ''}<div>
+          <h3 style="margin:0">${esc(a.name)} <small class="muted">${a.isUlt ? 'ultime' : 'sort ' + (k + 1)}</small></h3>
+          <div class="pips" style="justify-content:flex-start">${[1, 2, 3].map((n) => `<button class="${tier >= n ? 'on' : ''}" data-tier="${k}:${n}" aria-label="Palier ${n}"></button>`).join('')} <small class="muted">&nbsp;améliorations achetées : ${tier}/3</small></div>
+        </div></div>
+        ${ab.desc ? `<p class="spell-desc">${esc(ab.desc)}</p>` : ''}
+        <div class="spell-grid">
+          <div>
+            <h4>Toutes les valeurs</h4>
+            <div class="scroll"><table class="t"><thead><tr><th>Valeur</th><th class="n">Base</th><th>Monte avec</th><th class="n">Amél. 1</th><th class="n">Amél. 2</th><th class="n">Amél. 3</th><th class="n">Chez toi</th></tr></thead><tbody>${rows}</tbody></table></div>
+            <p class="note">Les améliorations en vert sont celles que tu as achetées. « bonus + » = la valeur monte plus avec le spirit.</p>
+          </div>
+          <div>
+            <h4>Ce que ça donne en combat (${r.ctx.T} s)</h4>
+            ${stat('Dégâts par lancer', fmt(a.perCast))}
+            ${a.perCastBullet ? stat('dont dégâts de type balle', fmt(a.perCastBullet)) : ''}
+            ${stat('Recharge', a.cd ? `${fmt(a.cdEff, 1)} s${a.cdr ? ` (−${fmt(a.cdr * 100)} %)` : ''}` : '—')}
+            ${a.charges > 1 ? stat('Charges', a.charges) : ''}
+            ${a.duration ? stat('Durée', `${fmt(a.duration, 1)} s`) : ''}
+            ${stat('Lancers pendant le combat', a.casts)}
+            ${stat('Dégâts au total', fmt(a.raw))}
+            ${a.cc.hard ? stat('Étourdit / immobilise', `${fmt(a.cc.hard, 2)} s`) : ''}
+            ${a.cc.sleep ? stat('Endort', `${fmt(a.cc.sleep, 2)} s`) : ''}
+            ${a.cc.slowPct ? stat('Ralentit', `−${fmt(a.cc.slowPct * 100)} % pendant ${fmt(a.cc.slowTime, 1)} s`) : ''}
+            ${a.heal.flat || a.heal.regen || a.heal.fromDmg ? stat('Soin', [a.heal.flat ? fmt(a.heal.flat) + ' par lancer' : '', a.heal.regen ? fmt(a.heal.regen, 1) + ' PV/s' : '', a.heal.fromDmg ? fmt(a.heal.fromDmg * 100) + ' % des dégâts' : ''].filter(Boolean).join(', ')) : ''}
+            ${a.barrier ? stat('Barrière', fmt(a.barrier)) : ''}
+            ${!a.perCast && !a.cc.hard && !a.cc.sleep && !a.cc.slowPct && !a.heal.flat && !a.heal.regen && !a.barrier ? '<p class="note">Effet non chiffré par l\'outil (déplacement, invisibilité, effet spécial…).</p>' : ''}
+            ${best.length ? `<h4 style="margin-top:10px">Meilleurs achats pour ce sort</h4>${best.map((o) => `<div class="stat"><span>${esc(o.x.name)} <small class="muted">${fmt(o.x.price)}</small></span><b class="up">${pct(o.d)}</b></div>`).join('')}` : ''}
+          </div>
+        </div>
       </div>`;
     }).join('');
-    return `<div class="board-head"><div class="title-strip">SORTS<small>DÉGÂTS PAR SORT ET POURQUOI</small></div>${headSummary(r)}</div>
-      <p class="note">Hypothèse : chaque sort est relancé dès qu'il est prêt et touche ${fmt(S.ctx.abilityHit * 100)} % du temps (réglable). Modèle générique : dégâts de base + bonus × puissance spirituelle, temps de recharge, charges, durée. Les sorts aux règles spéciales (zones, cumuls, % de PV) peuvent être sous-estimés : à vérifier en sandbox.</p>
-      <div class="grid2">${cards}</div>`;
+    return `<div class="board-head"><div class="title-strip">SORTS<small>TOUT LE DÉTAIL</small></div>${headSummary(r)}</div>
+      <p class="note">Hypothèse : chaque sort est relancé dès qu'il est prêt et touche ${fmt(S.ctx.abilityHit * 100)} % du temps. Les effets spéciaux (zones, cumuls, invocations) peuvent être sous-estimés : à vérifier en sandbox.</p>
+      <div class="spells">${cards}</div>`;
   }
 
   function viewStats(hero, r) {
@@ -515,6 +559,28 @@
       ${list.map((x) => `<tr><td><div class="mini">${x.item.img ? `<img class="c-${x.item.slot}" src="${esc(x.item.img)}" alt="">` : ''}${esc(x.item.name)} <small class="muted">${fmt(x.item.cost)}</small></div></td>
         <td><div class="bar" style="min-width:80px"><i class="c-${x.item.slot}" style="width:${x.share / maxShare * 100}%"></i></div><small>${fmt(x.share * 100, 1)} %</small></td>
         <td class="n">${fmt(x.wr * 100, 1)} %</td><td class="n">${fmt(x.sold * 100)} %</td><td class="n">${pos.get(x.item.cls) || (S.items.includes(x.item.cls) ? 'possédé' : '—')}</td></tr>`).join('')}
+      </tbody></table></div>
+      ${wrBlock(hero)}`;
+  }
+
+  // Taux de victoire par item, comparés à la moyenne du héros au même moment de la partie.
+  function wrBlock(hero) {
+    const m = S.wrMinute === undefined ? null : S.wrMinute;
+    const res = E.itemWinRates(hero.id, m);
+    if (!res.rows.length) return '';
+    const minN = 1000;
+    const rows = res.rows.filter((x) => x.n >= minN).sort((a, b) => b.delta - a.delta);
+    const maxD = Math.max(0.01, ...rows.map((x) => Math.abs(x.delta)));
+    const chip = (v, l) => `<button class="chip ${m === v ? 'on' : ''}" data-wrmin="${v === null ? 'all' : v}">${l}</button>`;
+    return `<h3 style="margin-top:18px">Taux de victoire par item (${esc(hero.name)})</h3>
+      <div class="chips" style="margin-bottom:6px">${chip(null, 'Toute la partie')}${[2, 5, 9, 15, 25, 35].map((v) => chip(v, v + ' min')).join('')}</div>
+      <p class="note">Moyenne de ${esc(hero.name)} ${m === null ? 'sur toute la partie' : 'à ce moment'} : <b>${fmt(res.base * 100, 1)} %</b> de victoires (pondérée par les achats). L'écart compare chaque item à ce que ferait un achat moyen <b>au même moment</b>. « Fiable » = écart plus grand que le hasard (plus de 2 erreurs types). Au moins ${fmt(minN)} achats.</p>
+      <p class="note"><b>Attention :</b> un bon taux ne prouve pas que l'item fait gagner. Les items défensifs ou de secours (Metal Skin, Knockdown…) sont souvent achetés quand on perd déjà, donc leur taux paraît mauvais. Les items de luxe sont achetés quand on gagne déjà.</p>
+      <div class="scroll"><table class="t"><thead><tr><th>Item</th><th class="n">Achats</th><th class="n">Victoires</th><th>Écart vs moyenne</th><th class="n">Revendu</th><th>Fiable</th></tr></thead><tbody>
+      ${rows.map((x) => `<tr><td><div class="mini"><img class="c-${x.item.slot}" src="${esc(x.item.img)}" alt="">${esc(x.item.name)} <small class="muted">${fmt(x.item.cost)}</small></div></td>
+        <td class="n">${fmt(x.n)}</td><td class="n">${fmt(x.wr * 100, 1)} %</td>
+        <td><div class="dbar"><span class="${x.delta >= 0 ? 'pos' : 'neg'}" style="width:${Math.abs(x.delta) / maxD * 50}%"></span></div><small class="${x.delta >= 0 ? 'up' : 'down'}">${x.delta >= 0 ? '+' : ''}${fmt(x.delta * 100, 1)} pts</small></td>
+        <td class="n">${fmt(x.sold * 100)} %</td><td>${x.reliable ? 'oui' : '<span class="muted">non</span>'}</td></tr>`).join('')}
       </tbody></table></div>`;
   }
 
@@ -696,6 +762,8 @@
       return;
     }
     if (d.compare) { ui.compare = !ui.compare; render(); return; }
+    if (d.goab !== undefined) { S.tab = 'spells'; render(); const el = document.getElementById('spell-' + d.goab); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (d.wrmin) { S.wrMinute = d.wrmin === 'all' ? null : +d.wrmin; render(); return; }
     if (d.minute) { S.minute = +d.minute; render(); return; }
     if (d.heronw) { S.heroNW = +d.heronw; render(); return; }
     if (d.buy) {

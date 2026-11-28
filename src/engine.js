@@ -951,6 +951,7 @@
     const minute = Math.max(0.5, nw / c.soulsPerMin);
     const pop = popularFor(state.heroId, minute);
     const popShare = new Map(pop.map((p) => [p.item.cls, p]));
+    const wrMap = new Map(itemWinRates(state.heroId, minute).rows.map((r) => [r.id, r]));
     const dmgType = autoDamageType(state.heroId);
     const picks = [];
     const add = (x, tag, why) => {
@@ -983,7 +984,9 @@
       const proc = PROCS[x.cls];
       const pros = [...x.story.slice(0, 3)];
       const ps = popShare.get(x.cls);
-      if (ps && ps.share >= 0.05) pros.push(`Les joueurs l'achètent souvent à ce moment (${Math.round(ps.share * 100)} % des achats, ${Math.round(ps.wr * 100)} % de victoires).`);
+      if (ps && ps.share >= 0.05) pros.push(`Les joueurs l'achètent souvent à ce moment (${Math.round(ps.share * 100)} % des achats).`);
+      const wrr = wrMap.get(it.id);
+      if (wrr && wrr.reliable && wrr.delta > 0.005) pros.push(`Les joueurs qui l'achètent à ce moment gagnent plus : ${(wrr.wr * 100).toFixed(1).replace('.', ',')} % de victoires, +${(wrr.delta * 100).toFixed(1).replace('.', ',')} pts par rapport à la moyenne du héros.`);
       const cons = [];
       if (x.dDps < 0.005) cons.push('Ne t\'apporte presque aucun dégât.');
       if (x.dEhp < 0.005) cons.push('Ne te rend pas plus solide.');
@@ -995,6 +998,7 @@
       if (it.slot === 'spirit' && dmgType === 'ad' && !(ps && ps.share >= 0.05)) cons.push('Ton héros profite peu du spirit (les joueurs le jouent surtout à l\'arme).');
       if (it.slot === 'weapon' && dmgType === 'ap' && !(ps && ps.share >= 0.05)) cons.push('Ton héros se joue surtout aux sorts : l\'arme compte moins pour lui.');
       if (pop.length && !ps) cons.push('Rarement acheté par les joueurs à ce moment.');
+      if (wrr && wrr.reliable && wrr.delta < -0.005) cons.push(`Les joueurs qui l'achètent à ce moment gagnent moins : ${(wrr.wr * 100).toFixed(1).replace('.', ',')} % de victoires, ${(wrr.delta * 100).toFixed(1).replace('.', ',')} pts par rapport à la moyenne du héros.`);
       if (it.slot === 'spirit') {
         const g = abilGain(x);
         if (g < 0.05) cons.push(`Tes sorts n'y gagnent presque rien (+${Math.round(g * 100)} % de dégâts de sorts) : ils montent peu avec le spirit.`);
@@ -1078,26 +1082,68 @@
     }
     return rows;
   }
+  // Lecture des statistiques joueurs (format 2 : toutes les entrées fiables, avec la moyenne du héros).
+  const byIdCache = new Map();
+  function itemById(id) {
+    if (!byIdCache.size) for (const i of G.items) byIdCache.set(i.id, i);
+    return byIdCache.get(id);
+  }
+  function heroWindow(w, heroId) {
+    const h = w.heroes[heroId];
+    if (!h) return null;
+    if (Array.isArray(h)) return { base: null, n: null, rows: h.map((r) => ({ id: r.id, n: null, share: r.share, wr: r.wr, sold: r.sold })) };
+    return { base: h.base, n: h.n, rows: h.items.map(([id, n, wr, sold]) => ({ id, n, share: n / Math.max(1, h.n), wr, sold })) };
+  }
+  function windowFor(minute) {
+    const pop = G.popular;
+    if (!pop || !pop.windows) return null;
+    const sec = minute * 60;
+    return pop.windows.find((x) => sec >= x.from && sec < x.to) || pop.windows[pop.windows.length - 1];
+  }
   function playerSlotShare(heroId) {
     const pop = G.popular;
     if (!pop || !pop.windows) return null;
     const tot = { weapon: 0, vitality: 0, spirit: 0 };
-    for (const w of pop.windows) for (const r of w.heroes[heroId] || []) {
-      const it = G.items.find((i) => i.id === r.id);
-      if (it) tot[it.slot] += r.share * it.cost;
+    for (const w of pop.windows) {
+      const hw = heroWindow(w, heroId);
+      if (!hw) continue;
+      for (const r of hw.rows) { const it = itemById(r.id); if (it) tot[it.slot] += r.share * it.cost; }
     }
     const sum = tot.weapon + tot.vitality + tot.spirit;
     if (!sum) return null;
     return { weapon: tot.weapon / sum, vitality: tot.vitality / sum, spirit: tot.spirit / sum };
   }
-  function popularFor(heroId, minute) {
-    const pop = G.popular;
-    if (!pop || !pop.windows) return [];
-    const s = minute * 60;
-    const w = pop.windows.find((x) => s >= x.from && s < x.to) || pop.windows[pop.windows.length - 1];
-    return (w.heroes[heroId] || []).map((r) => ({ ...r, item: G.items.find((i) => i.id === r.id) })).filter((r) => r.item).map((r) => ({ ...r, window: w }));
+  function popularFor(heroId, minute, top = 12) {
+    const w = windowFor(minute);
+    const hw = w && heroWindow(w, heroId);
+    if (!hw) return [];
+    return hw.rows.slice().sort((x, y) => y.share - x.share).slice(0, top)
+      .map((r) => ({ ...r, item: itemById(r.id), window: w, base: hw.base })).filter((r) => r.item);
   }
-
+  // Taux de victoire par item pour un héros, comparé à la moyenne du héros au même moment.
+  // minute = null : toute la partie (tranches cumulées). Écart « fiable » s'il dépasse 2 erreurs types.
+  function itemWinRates(heroId, minute = null) {
+    const pop = G.popular;
+    if (!pop || !pop.windows || pop.format !== 2) return { rows: [], base: null };
+    const ws = minute === null ? pop.windows : [windowFor(minute)];
+    const acc = new Map();
+    let baseW = 0, baseN = 0;
+    for (const w of ws) {
+      const hw = heroWindow(w, heroId);
+      if (!hw) continue;
+      baseW += hw.base * hw.n; baseN += hw.n;
+      for (const r of hw.rows) {
+        const e = acc.get(r.id) || { id: r.id, n: 0, wins: 0, sold: 0, exp: 0 };
+        e.n += r.n; e.wins += r.wr * r.n; e.sold += r.sold * r.n; e.exp += hw.base * r.n; // attendu si l'item ne changeait rien
+        acc.set(r.id, e);
+      }
+    }
+    const rows = [...acc.values()].map((e) => {
+      const wr = e.wins / e.n, exp = e.exp / e.n, se = Math.sqrt(Math.max(1e-6, wr * (1 - wr)) / e.n);
+      return { id: e.id, item: itemById(e.id), n: e.n, wr, delta: wr - exp, sold: e.sold / e.n, reliable: Math.abs(wr - exp) > 2 * se, se };
+    }).filter((r) => r.item);
+    return { rows, base: baseN ? baseW / baseN : null, window: minute === null ? null : ws[0] };
+  }
 
   // ---------------------------------------------------------------- code de build pour le jeu
   // Format du presse-papiers de l'éditeur de builds de Deadlock : Base64( trame zstd( protobuf ) ).
@@ -1143,7 +1189,7 @@
 
   const api = {
     buildCode,
-    heroProfiles, popularFor, playerSlotShare, buildPath, stepOptions, compareStyles, STYLES, autoDamageType,
+    heroProfiles, popularFor, playerSlotShare, itemWinRates, buildPath, stepOptions, compareStyles, STYLES, autoDamageType,
     init, compute, stageFor, rank, sellOptions, coverage, itemStatus, priceFor, weaponCore, investBonus, heroLevel, targetFor,
     PRESETS, DISTANCES, TARGETS, AUTO_FIGHT, autoDists, ARCHETYPES, autoArchetype, DEFAULT_CTX, PROCS, UNITS_PER_M, RELOAD_EXTRA,
     get data() { return G; }, idx,
