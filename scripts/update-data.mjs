@@ -57,6 +57,47 @@ function slimProps(props) {
   return out;
 }
 
+// Texte du jeu (infobulle) : les mots en surbrillance passent entre [[ ]], les retours à la ligne en \n.
+const gameText = (s) => (s || '').replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/\s+/g, ' ').replace(/<br\s*\/?>/g, '\n')
+  .replace(/<span class="highlight">([\s\S]*?)<\/span>/g, '[[$1]]').replace(/<[^>]+>/g, '').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').trim();
+const dec = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
+function tipValue(p) {
+  const n = num(p.value);
+  if (n === null) return null;
+  const pre = p.prefix === '{s:sign}' ? (n > 0 ? '+' : '') : (p.prefix || '');
+  const post = p.postfix !== undefined ? p.postfix : (isMeters(p.value) ? ' m' : '');
+  let v = pre + dec(n) + post;
+  const sf = p.scale_function || {};
+  if (sf.specific_stat_scale_type === 'ETechPower' && sf.stat_scale) v += ` (+${dec(sf.stat_scale)} par spirit)`;
+  return v;
+}
+// Infobulle de l'item telle qu'en jeu (version française) : sections innée / passif / actif.
+function gameTip(fr) {
+  if (!fr) return null;
+  const props = fr.properties || {};
+  const line = (k, imp) => {
+    const p = props[k];
+    if (!p || !p.label) return null;
+    const v = tipValue(p);
+    if (v === null || num(p.value) === 0) return null;
+    return imp ? { l: p.label, v, imp: 1 } : { l: p.label, v };
+  };
+  const secs = [];
+  for (const s of fr.tooltip_sections || []) {
+    const type = s.section_type || 'passive';
+    for (const a of s.section_attributes || []) {
+      const lines = [].concat((a.important_properties || []).map((k) => line(k, 1)), (a.elevated_properties || []).map((k) => line(k, 1)), (a.properties || []).map((k) => line(k)))
+        .filter(Boolean);
+      const text = gameText(a.loc_string);
+      if (!text && !lines.length) continue;
+      const o = { type, lines };
+      if (text) o.text = text;
+      secs.push(o);
+    }
+  }
+  return secs;
+}
+
 const stripHtml = (s) => (s || '').replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 
 function passiveText(item) {
@@ -104,8 +145,10 @@ async function main() {
     return;
   }
 
-  const [items, heroes, patches] = await Promise.all([get('/v1/assets/items'), get('/v1/assets/heroes'), get('/v2/patches')]);
+  const [items, heroes, patches, itemsFr] = await Promise.all([get('/v1/assets/items'), get('/v1/assets/heroes'), get('/v2/patches'),
+    get('/v1/assets/items?language=french').catch(() => [])]);
   const byCls = new Map(items.map((i) => [i.class_name, i]));
+  const frByCls = new Map((Array.isArray(itemsFr) ? itemsFr : []).map((i) => [i.class_name, i]));
 
   const shop = items.filter((i) => i.type === 'upgrade' && i.shopable);
   const outItems = shop.map((i) => ({
@@ -121,6 +164,8 @@ async function main() {
     img: i.shop_image_webp || i.shop_image || i.image_webp || null,
     props: slimProps(i.properties),
     text: passiveText(i),
+    fr: frByCls.get(i.class_name)?.name || null,
+    tip: gameTip(frByCls.get(i.class_name)),
   }));
 
   const playable = heroes.filter((h) => h.player_selectable && !h.disabled && !h.in_development);
@@ -171,6 +216,8 @@ async function main() {
   if (buyable < 120) problems.push(`seulement ${buyable} items achetables`);
   if (!out.costBonuses?.weapon?.length) problems.push('bonus d\'investissement absents');
   for (const h of out.heroes) if (!(h.weapon.bullet_damage > 0) || !(h.weapon.cycle_time > 0)) problems.push(`arme invalide : ${h.name}`);
+  const withTip = out.items.filter((i) => i.tip && i.tip.length).length;
+  if (withTip < out.items.length * 0.8) console.warn(`Textes français incomplets : ${withTip}/${out.items.length} items.`);
   if (old) {
     const before = old.items.filter((i) => !i.legendary).length;
     if (Math.abs(buyable - before) > before * 0.25) problems.push(`nombre d'items passé de ${before} à ${buyable}`);

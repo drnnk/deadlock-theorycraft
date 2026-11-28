@@ -40,6 +40,28 @@
     renderBoard(hero, r);
   }
 
+  // Type d'item : actif (à déclencher), passif (effet automatique) ou stats seules.
+  function itemKind(it) {
+    if (it.active) return { code: 'active', label: 'Actif', hint: 'à déclencher avec une touche' };
+    const t = it.tip || [];
+    if (t.some((x) => x.type === 'passive') || (it.text || []).some((x) => x.type === 'passive')) return { code: 'passive', label: 'Passif', hint: 'effet automatique' };
+    return { code: 'stats', label: 'Stats', hint: 'que des statistiques' };
+  }
+  const kindBadge = (it) => { const k = itemKind(it); return `<span class="kind k-${k.code}" title="${esc(k.hint)}">${k.label}</span>`; };
+  const tipText = (t) => esc(t).replace(/\[\[([\s\S]*?)\]\]/g, '<b>$1</b>').replace(/\n+/g, '<br>');
+  // Infobulle du jeu, textes officiels en français.
+  function gameTipHtml(it) {
+    const secs = it.tip || [];
+    if (!secs.length) {
+      const texts = (it.text || []).filter((t, k, a) => a.findIndex((u) => u.text === t.text) === k);
+      return `<div class="gtip">${texts.map((t) => `<p>${esc(t.text)}</p>`).join('') || '<p class="muted">Pas de texte du jeu.</p>'}</div>`;
+    }
+    const lines = (ls) => ls.length ? `<div class="gt-lines">${ls.map((x) => `<div class="${x.imp ? 'imp' : ''}"><span>${esc(x.l)}</span><b>${esc(x.v)}</b></div>`).join('')}</div>` : '';
+    return `<div class="gtip">${it.fr && it.fr !== it.name ? `<div class="gt-fr">En jeu : ${esc(it.fr)}</div>` : ''}${secs.map((x) => x.type === 'innate'
+      ? lines(x.lines)
+      : `<div class="gt-sec gt-${x.type}"><span class="kind k-${x.type === 'active' ? 'active' : 'passive'}">${x.type === 'active' ? 'Actif' : 'Passif'}</span>${x.text ? `<p>${tipText(x.text)}</p>` : ''}${lines(x.lines)}</div>`).join('')}</div>`;
+  }
+
   function itemIcon(it, size = 56) {
     return `<div class="icon c-${it.slot}" style="width:${size}px;height:${size}px">${it.img ? `<img src="${esc(it.img)}" alt="" loading="lazy">` : ''}</div>`;
   }
@@ -198,7 +220,7 @@
           <div class="sub">
             <span class="tag">${disc ? `<s>${fmt(x.cost)}</s> ` : ''}${fmt(x.price)}</span>
             <span class="badge ${x.status.code}" title="${esc(x.status.why)}">${STATUS_FR[x.status.code]}</span>
-            ${it.active ? '<span class="badge active">actif</span>' : ''}
+            ${kindBadge(it)}
             ${x.replaces.length ? `<span>remplace ${esc(x.replaces.map((c) => itemBy(c).name).join(', '))}</span>` : ''}
             ${isLater ? `<span>dans ~${fmt(x.wait, 1)} min</span>` : ''}
           </div>
@@ -244,13 +266,13 @@
         <div class="opt-rank">${top ? 'MON CHOIX' : 'N° ' + (k + 1)}</div>
         <div class="opt-head">${itemIcon(it, 52)}<div>
           <div class="opt-tags">${o.tags.map((t) => `<span class="otag">${esc(t)}</span>`).join('')}</div>
-          <div class="name"><button class="linkbtn" data-item="${esc(o.cls)}" style="font-size:inherit">${esc(o.name)}</button> <span class="tag">${o.price < o.cost ? `<s>${fmt(o.cost)}</s> ` : ''}${fmt(o.price)}</span>${it.active ? ' <span class="badge active">actif</span>' : ''}</div>
-          <div style="margin:2px 0 4px">${wrBadge(o.wrInfo)}</div>
+          <div class="name"><button class="linkbtn" data-item="${esc(o.cls)}" style="font-size:inherit">${esc(o.name)}</button> <span class="tag">${o.price < o.cost ? `<s>${fmt(o.cost)}</s> ` : ''}${fmt(o.price)}</span></div>
+          <div style="margin:2px 0 4px">${kindBadge(it)} ${wrBadge(o.wrInfo)}</div>
           <div class="gains"><span>Dégâts ${pct(o.dDps)}</span><div class="bar"><i class="c-weapon" style="width:${Math.max(0, o.dDps) / maxV * 100}%"></i></div>
           <span>Survie ${pct(o.dEhp)}</span><div class="bar"><i class="c-vitality" style="width:${Math.max(0, o.dEhp) / maxV * 100}%"></i></div></div>
           ${top ? '' : `<div class="note">Recommandation : ${fmt(o.rankScore * 100)} % de mon choix</div>`}
         </div></div>
-        <div class="what"><b>Ce qu'il fait</b><ul>${o.what.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
+        <div class="what"><b>Ce qu'il fait (texte du jeu)</b>${gameTipHtml(it)}${E.PROCS[o.cls]?.note ? `<p class="note" style="margin:4px 0 0">Mon calcul : ${esc(E.PROCS[o.cls].note)}</p>` : ''}</div>
         <div class="opt-body">
           ${list('Pourquoi le prendre', 'up', o.pros, 3)}
           ${list('Les points faibles', 'down', o.cons, 3)}
@@ -471,7 +493,7 @@
       <ul>${reasons.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
       ${proc && proc.note ? `<p class="note" style="margin:6px 0 0">Effet : ${esc(proc.note)}</p>` : ''}
       ${x.status.code !== 'ok' ? `<p class="note" style="margin:4px 0 0">⚠ ${esc(x.status.why)}.</p>` : ''}
-      ${(it.text || []).filter((t, k, a) => a.findIndex((u) => u.text === t.text) === k).map((t) => `<p class="note" style="margin:4px 0 0"><b>${t.type === 'active' ? 'Actif' : t.type === 'desc' ? 'Description' : 'Passif'} (jeu) :</b> ${esc(t.text)}</p>`).join('')}
+      ${gameTipHtml(it)}
       <div class="acts">
         <button class="btn small buy" data-buy="${esc(x.cls)}">Acheter (−${fmt(x.price)} âmes)</button>
         <button class="btn small ghost" data-own="${esc(x.cls)}">Je l'ai déjà</button>
@@ -643,14 +665,14 @@
       return `<div class="row ins" data-insrow="${esc(it.cls)}">
         ${itemIcon(it, 48)}
         <div>
-          <div class="name" style="font-size:17px">${esc(it.name)} <span class="tag">${fmt(x.price)}</span> <span class="vb v-${x.verdict.code}">${esc(x.verdict.label)}</span>${x.owned ? ' <span class="badge ok">dans ton build</span>' : ''}</div>
+          <div class="name" style="font-size:17px">${esc(it.name)} <span class="tag">${fmt(x.price)}</span> ${kindBadge(it)} <span class="vb v-${x.verdict.code}">${esc(x.verdict.label)}</span>${x.owned ? ' <span class="badge ok">dans ton build</span>' : ''}</div>
           <div class="story"><div>${esc(x.verdict.text)}</div></div>
           <div class="sub">${fmt(x.share * 100, 1)} % des achats · ${fmt(x.wr * 100, 1)} % de victoires (<span class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '+' : ''}${fmt(d, 1)} points vs la moyenne</span>${x.reliable ? '' : ', écart trop petit pour conclure'}) · classement du calcul : ${x.pos ? x.pos + 'e sur ' + x.nModel : '—'}</div>
         </div>
         <div class="score"><small>dégâts ${pct(x.dDps)}</small><small>survie ${pct(x.dEhp)}</small></div>
         ${open ? `<div class="why">
-          <b>Ce qu'il fait</b>
-          <ul>${x.summary.map((t) => `<li>${esc(t)}</li>`).join('')}${(it.text || []).filter((t, k, a2) => a2.findIndex((u) => u.text === t.text) === k).map((t) => `<li><i>${t.type === 'active' ? 'Actif' : 'Passif'} :</i> ${esc(t.text)}</li>`).join('')}</ul>
+          <b>Ce qu'il fait (texte du jeu)</b>
+          ${gameTipHtml(it)}
           <b>Ce qu'il t'apporte maintenant</b> <small class="muted">(build actuel, vers ${fmt(m === null ? ins.nw / S.ctx.soulsPerMin : m, 0)} min)</small>
           <ul>${(x.story.length ? x.story : ['Rien de chiffrable sur les dégâts ou la survie.']).slice(0, 5).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
           <b>Mon avis</b>
@@ -825,13 +847,12 @@
     const minuteNow = Math.max(1, Math.round((spentNow + 800) / (rk.before.ctx.soulsPerMin || 900)));
     const ins = E.playerInsights(S, S.ctx, minuteNow).rows.find((y) => y.item.cls === cls);
     const owned = S.items.includes(cls);
-    const texts = (it.text || []).filter((t, k, a2) => a2.findIndex((u) => u.text === t.text) === k);
     d.innerHTML = `<div class="paper" style="max-width:720px;margin:auto">
       <div class="dlg-head">${itemIcon(it, 56)}<div style="flex:1"><div class="hero-name" style="font-size:22px">${esc(it.name)}</div>
-        <div class="sub"><span class="tag">${x && x.price < it.cost ? `<s>${fmt(it.cost)}</s> ` : ''}${fmt(x ? x.price : it.cost)}</span> ${SLOT_FR[it.slot]} · tier ${it.tier} ${ins ? `<span class="vb v-${ins.verdict.code}">${esc(ins.verdict.label)}</span>` : ''}</div></div>
+        <div class="sub"><span class="tag">${x && x.price < it.cost ? `<s>${fmt(it.cost)}</s> ` : ''}${fmt(x ? x.price : it.cost)}</span> ${SLOT_FR[it.slot]} · tier ${it.tier} ${kindBadge(it)} ${ins ? `<span class="vb v-${ins.verdict.code}">${esc(ins.verdict.label)}</span>` : ''}</div></div>
         <button class="btn" data-close="1">Fermer</button></div>
-      <h4>Ce qu'il fait</h4>
-      <ul>${E.itemSummary(it).map((t) => `<li>${esc(t)}</li>`).join('')}${texts.map((t) => `<li><i>${t.type === 'active' ? 'Actif' : 'Passif'} :</i> ${esc(t.text)}</li>`).join('')}</ul>
+      <h4>Ce qu'il fait (texte du jeu)</h4>
+      ${gameTipHtml(it)}${E.PROCS[cls]?.note ? `<p class="note" style="margin:4px 0 0">Mon calcul : ${esc(E.PROCS[cls].note)}</p>` : ''}
       ${x ? `<h4>Ce qu'il t'apporte avec ton build actuel</h4><p class="note" style="margin:0">Dégâts ${pct(x.dDps, 1)} · survie ${pct(x.dEhp, 1)} sur un combat de ${rk.before.ctx.T} s</p>
         <ul>${(x.story.length ? x.story : ['Rien de chiffrable sur les dégâts ou la survie.']).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : owned ? '<p class="note">Déjà dans ton build.</p>' : ''}
       ${(() => { if (!x || x.price < 1600) return ''; const bd = E.bundleAlternative(S, S.ctx, cls, rk); if (!bd) return ''; const t = E.bundleSentence(bd, it.name); return `<h4>Même prix, autre choix</h4><p class="${t.con ? 'down' : 'up'}" style="font-weight:600">${esc(t.con || t.pro)}</p>`; })()}
