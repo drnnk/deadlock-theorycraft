@@ -924,9 +924,10 @@
   // Atelier « item par item » : pour la prochaine étape, quelques options contrastées, avec pour chacune
   // ce qu'elle apporte, ses points faibles, et la comparaison avec le meilleur rapport.
   function stepOptions(stateIn, ctxIn, opts = {}) {
-    // On réfléchit à l'achat suivant : on suppose que tu as farmé au moins le prix d'un petit item.
+    // On réfléchit à l'achat suivant, étape par étape : le moment de la partie vient des items déjà
+    // choisis (plus de quoi payer un petit item), pas des âmes en poche.
     const spent = (stateIn.items || []).reduce((a, cls) => a + (idx.itemByCls.get(cls)?.cost || 0), 0);
-    const state = { ...stateIn, netWorth: spent + Math.max(stateIn.souls || 0, 800) };
+    const state = { ...stateIn, netWorth: spent + 800, souls: Infinity };
     const rk = rank(state, ctxIn);
     const c = rk.before.ctx;
     const nw = rk.before.netWorth;

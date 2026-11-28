@@ -120,3 +120,11 @@ test('code de build pour le jeu : Base64 d\'une trame zstd, protobuf lisible', (
   const blockSize = (bytes[4 + hl] | (bytes[4 + hl + 1] << 8) | (bytes[4 + hl + 2] << 16)) >> 3;
   assert.equal(blockSize, p.length);
 });
+
+test('atelier : l\'item n°1 ne dépend pas des âmes en poche (début de partie)', () => {
+  for (const souls of [0, 800, 42100]) {
+    const st = E.stepOptions({ heroId: heroId('Rat King'), items: [], souls }, {});
+    assert.equal(st.step, 1);
+    assert.ok(st.options[0].price <= 1600, `${souls} âmes : ${st.options[0].name} à ${st.options[0].price}`);
+  }
+});
