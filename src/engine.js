@@ -350,25 +350,32 @@
     const isUlt = ab.type === 'ultimate';
     let sp = s.spiritTotal + (isCharged ? s.chargedSpirit : 0) + (imbue && imbue.spirit ? imbue.spirit : 0);
     const lines = [];
-    let instant = 0, dot = 0;
+    // dégâts spirit (tech_damage) et dégâts de type balle (bullet_damage, ex. grenade de Rat King)
+    const acc = { spirit: { instant: 0, dot: 0 }, bullet: { instant: 0, dot: 0 } };
+    let barrier = 0;
     const durBase = props.AbilityDuration ? props.AbilityDuration.v : 0;
     const dur = durBase * (1 + s.durationPct + (imbue && imbue.duration ? imbue.duration : 0));
     for (const [k, p] of Object.entries(props)) {
-      if (p.c !== 'tech_damage' || p.pct || !(p.v > 0 || p.ss > 0)) continue; // les % (de PV, de dégâts…) ne sont pas des dégâts fixes
+      if (p.pct || !(p.v > 0 || p.ss > 0)) continue; // les % (de PV, de dégâts…) ne sont pas des valeurs fixes
       const scale = !p.st || p.st === 'ETechPower' ? (p.ss || 0) : 0; // sans type précisé = puissance spirituelle
       const val = p.v + scale * sp;
+      if (/Barrier/i.test(k) && !/Percent|Pct/i.test(k)) { barrier = Math.max(barrier, val); continue; }
+      const kind = p.c === 'tech_damage' ? 'spirit' : p.c === 'bullet_damage' && /Damage|DPS/.test(k) && !/Percent|Pct|Bonus/.test(k) ? 'bullet' : null;
+      if (!kind) continue;
       const perSec = /per second|dps/i.test(p.l || '') || /DPS|PerSecond/.test(k);
-      lines.push({ key: k, label: p.l || k, base: p.v, scale, value: val, perSec });
-      if (perSec) dot = Math.max(dot, val * (dur > 0 ? dur : 1));
-      else instant = Math.max(instant, val);
+      lines.push({ key: k, label: p.l || k, base: p.v, scale, value: val, perSec, kind });
+      if (perSec) acc[kind].dot = Math.max(acc[kind].dot, val * (dur > 0 ? dur : 1));
+      else acc[kind].instant = Math.max(acc[kind].instant, val);
     }
-    const perCast = instant + dot;
+    const perCastSpirit = acc.spirit.instant + acc.spirit.dot;
+    const perCastBullet = acc.bullet.instant + acc.bullet.dot;
+    const perCast = perCastSpirit + perCastBullet;
     let cd = props.AbilityCooldown ? props.AbilityCooldown.v : 0;
     const cdr = stackMul([...s.cdrList, ...(isUlt ? s.ultCdrList : []), ...(imbue && imbue.cdr ? [imbue.cdr] : [])]);
     const cdEff = cd * (1 - cdr);
     const totalCharges = charges + (isCharged ? s.bonusCharges : 0);
-    const casts = perCast > 0 ? (cdEff > 0 ? totalCharges + Math.floor(ctx.T / cdEff) : 1) : 0;
-    return { cls: ab.cls, name: ab.name, img: ab.img, isUlt, isCharged, tier, spirit: sp, lines, perCast, cd, cdEff, cdr, charges: totalCharges, casts, raw: perCast * casts, duration: dur, durationBase: durBase };
+    const casts = perCast > 0 || barrier > 0 ? (cdEff > 0 ? totalCharges + Math.floor(ctx.T / cdEff) : 1) : 0;
+    return { cls: ab.cls, name: ab.name, img: ab.img, isUlt, isCharged, tier, spirit: sp, lines, perCast, perCastSpirit, perCastBullet, barrier, barrierTotal: barrier * Math.min(casts, 1 + Math.floor(ctx.T / 8)), cd, cdEff, cdr, charges: totalCharges, casts: perCast > 0 || barrier > 0 ? casts : 0, raw: perCast * casts, rawSpirit: perCastSpirit * casts, rawBullet: perCastBullet * casts, duration: dur, durationBase: durBase };
   }
 
   // ---------------------------------------------------------------- cible
@@ -491,8 +498,12 @@
       if (proc.imbue === 'spirit') imbueEffects.spirit = (imbueEffects.spirit || 0) + P(it, 'ImbuedTechPower');
     }
     const abilities = hero.abilities.map((ab, k) => abilityDamage(ab, tiers[k] ?? 0, s, c, imbueTarget === k ? imbueEffects : null));
-    let spiritRaw = abilities.reduce((a, x) => a + x.raw, 0);
-    const abilityDmg = spiritRaw * spiritMult * c.abilityHit;
+    const spiritRaw = abilities.reduce((a, x) => a + x.rawSpirit, 0);
+    const abilityBulletRaw = abilities.reduce((a, x) => a + x.rawBullet, 0);
+    const abilitySpiritDmg = spiritRaw * spiritMult * c.abilityHit;
+    const abilityBulletDmg = abilityBulletRaw * bulletMult * c.abilityHit;
+    const abilityDmg = abilitySpiritDmg + abilityBulletDmg;
+    const abilityBarrier = abilities.reduce((a, x) => a + x.barrierTotal, 0);
     const totalCasts = abilities.reduce((a, x) => a + x.casts, 0);
     const ultCasts = abilities.filter((a) => a.isUlt).reduce((a, x) => a + x.casts, 0);
 
@@ -503,8 +514,8 @@
     const f = {
       hitsPerSec, shotsHitPerSec, headshotsPerSec, shotsPerSec, pellets: core.pellets, clip: core.clip, magTime: core.magTime,
       bulletMult, spiritMult, spiritAmpMult, bulletHitDamage, baseBullet, procScale: hero.start.proc_build_up_rate_scale || 1, hitsTotal: hits, weaponDmg, totalDps: prevF ? prevF.totalDps : 0, healProcs: prevF ? prevF.healProcs : 0, charged: abilities.filter((a) => a.isCharged).map((a) => a.perCast), spiritPower: s.spiritTotal, targetHp: target.hp, myMaxHp: maxHp,
-      spiritSources: abilities.filter((a) => a.raw > 0).length, firstSpiritAt: Math.min(1, c.T / 4), spiritHitsPerSec: totalCasts / c.T,
-      abilityHits: abilities.map((a) => ({ raw: a.perCast, casts: a.casts })), totalCasts, ultCasts, spiritRaw,
+      spiritSources: abilities.filter((a) => a.rawSpirit > 0).length, firstSpiritAt: Math.min(1, c.T / 4), spiritHitsPerSec: totalCasts / c.T,
+      abilityHits: abilities.map((a) => ({ raw: a.perCast, casts: a.casts })), spiritSourcesRaw: spiritRaw, totalCasts, ultCasts, spiritRaw,
     };
 
     // --- effets « après coup »
@@ -520,8 +531,9 @@
 
     f.totalDps = (weaponDmg + abilityDmg + procBullet + procSpirit) / c.T;
     f.healProcs = heal;
-    const totalBullet = weaponDmg + procBullet;
-    const totalSpirit = abilityDmg + procSpirit;
+    const totalBullet = weaponDmg + abilityBulletDmg + procBullet;
+    const totalSpirit = abilitySpiritDmg + procSpirit;
+    barrier += abilityBarrier;
     const total = totalBullet + totalSpirit;
 
     // --- survie sur la durée du combat
