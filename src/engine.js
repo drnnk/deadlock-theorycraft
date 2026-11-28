@@ -154,7 +154,7 @@
     upgrade_fervor: { est: true, note: 'Sous 50 % de vie : cadence de tir en plus pendant 10 s.', mods: (s, c, i) => { s.fireRatePct += Math.min(c.hpBelow50, P(i, 'AbilityDuration') / c.T) * P(i, 'FervorFireRate') / 100; } },
     // --- stats sans condition affichées comme passives
     upgrade_cooldown_reduction: { note: 'Réduction de temps de recharge permanente.', mods: (s, c, i) => { s.cdrList.push(P(i, 'CooldownReduction') / 100); } },
-    upgrade_transcendent_cooldown: { note: 'Réduction de temps de recharge permanente.', mods: (s, c, i) => { s.cdrList.push(P(i, 'CooldownReduction') / 100); } },
+    upgrade_transcendent_cooldown: { note: 'Réduction de temps de recharge des sorts et des items.', mods: (s, c, i) => { s.cdrList.push(P(i, 'CooldownReduction') / 100); s.itemCdr = (s.itemCdr || 0) + P(i, 'ItemCooldownReduction') / 100; } },
     upgrade_imbued_duration_extender: { note: 'Durée des sorts augmentée.', mods: (s, c, i) => { s.durationPct += P(i, 'BonusAbilityDurationPercent') / 100; } },
     upgrade_tech_range: { util: true, note: 'Portée et rayon des sorts (non chiffré en dégâts).', mods: () => {} },
     upgrade_magic_tempo: { note: 'Imprégnation : réduction de temps de recharge sur le sort choisi.', imbue: 'cdr', mods: () => {} },
@@ -290,13 +290,92 @@
     if ((item.text || []).some((t) => t.type === 'passive')) return true;
     return Object.entries(item.props).some(([k, p]) => p.v !== 0 && p.sec !== 'innate' && !GENERIC_PROPS.has(k) && (item.active ? p.sec === 'passive' : p.sec !== 'active'));
   }
+  // ---------------------------------------------------------------- objets actifs
+  // Valeur moyenne : utilisé dès qu'il est prêt. Plus on a d'actifs, moins on pense à les utiliser :
+  // le 1er compte à 90 %, le 2e à 55 %, le 3e et suivants à 30 %.
+  const ACTIVE_USE = [0.9, 0.55, 0.3];
+  const AP = (i, k) => (i.props[k] && i.props[k].sec === 'active' ? i.props[k].v : 0);
+  function activeUses(i, c, s) {
+    const cd = (P(i, 'AbilityCooldown') || 0) * (1 - (s.itemCdr || 0));
+    return cd > 0 ? 1 + Math.floor(c.T / cd) : 1;
+  }
+  function activeUptime(i, c, s, uses, use) {
+    const dur = (P(i, 'AbilityDuration') || P(i, 'BuffDuration') || P(i, 'CasterBuffDuration') || 0) * (1 + s.durationPct);
+    return dur > 0 ? Math.min(c.T, uses * dur) / c.T * use : 0;
+  }
+  function activeMods(s, c, i, use) {
+    const uses = activeUses(i, c, s);
+    const up = activeUptime(i, c, s, uses, use);
+    const fr = AP(i, 'ActiveBonusFireRate') || AP(i, 'BonusFireRate');
+    if (fr) s.fireRatePct += up * fr / 100;
+    const wd = AP(i, 'BaseAttackDamagePercent');
+    if (wd) s.weaponPct += Math.min(1, (P(i, 'AbilityDuration') || c.T) / c.T) * use * wd / 100;
+    const sp = AP(i, 'BonusSpirit');
+    if (sp) s.spirit += up * sp;
+    const br = AP(i, 'BulletResist') || AP(i, 'BuffBulletResist');
+    if (br) s.bulletResList.push(up * br / 100);
+    const tr = AP(i, 'TechResist') || AP(i, 'BuffTechResist');
+    if (tr) s.spiritResList.push(up * tr / 100);
+    const ls = AP(i, 'ActiveBonusLifesteal');
+    if (ls) s.bulletLs += up * ls / 100;
+    const als = AP(i, 'AbilityLifestealPercentHero');
+    if (als) s.spiritLs += up * als / 100;
+    const bShred = Math.abs(AP(i, 'BulletArmorReduction'));
+    if (bShred) s.bulletShredList.push(up * bShred / 100);
+    const sShred = Math.abs(AP(i, 'MagicResistReduction'));
+    if (sShred) s.spiritShredList.push(Math.min(1, (P(i, 'ResistReductionDuration') || P(i, 'AbilityDuration') || 0) * uses / c.T) * use * sShred / 100);
+    const frs = AP(i, 'FireRateSlow');
+    if (frs) s.enemyFireRateSlow = Math.max(s.enemyFireRateSlow || 0, up * frs / 100);
+    const outPen = Math.abs(AP(i, 'OutgoingDamagePenaltyPercent'));
+    if (outPen) s.enemyDmgReduction = stackMul([s.enemyDmgReduction, up * outPen / 100]);
+    const amp = AP(i, 'PercentDamage');
+    if (amp) s.allDmgPct += up * amp / 100;
+    // contrôles
+    const hard = AP(i, 'FreezeDuration') || AP(i, 'TetherDuration') || (i.cls === 'upgrade_target_stun' ? P(i, 'StunDuration') : 0) || AP(i, 'StunDuration');
+    if (hard) s.ccHard = (s.ccHard || 0) + uses * use * hard;
+    const slow = AP(i, 'SlowPercent') || AP(i, 'MovementSpeedSlow') || AP(i, 'MaxSlowPercent');
+    if (slow) (s.ccSlows ||= []).push({ pct: slow / 100, time: Math.min(c.T, uses * use * (P(i, 'SlowDuration') || P(i, 'AbilityDuration') || 2)) });
+    if (i.cls === 'upgrade_targeted_silence') s.ccSilence = (s.ccSilence || 0) + uses * use * (P(i, 'AbilityDuration') || 3);
+    if (i.cls === 'upgrade_greater_withering_whip') s.enemyFireRateSlow = Math.max(s.enemyFireRateSlow || 0, up * 0.5); // désarme : la cible tire beaucoup moins
+  }
+  function activeExtra(s, c, f, i, use) {
+    const uses = activeUses(i, c, s) * use;
+    let spirit = 0, heal = 0, barrier = 0;
+    const dmg = Math.max(scaled(i, 'Damage', f.spiritPower) * (AP(i, 'Damage') ? 1 : 0), scaled(i, 'ImpactDamage', f.spiritPower) * (AP(i, 'ImpactDamage') ? 1 : 0));
+    const dur = P(i, 'AbilityDuration') || 0;
+    const dps = AP(i, 'DPS') ? scaled(i, 'DPS', f.spiritPower) * Math.min(dur || 1, c.T) : 0;
+    const hpDot = AP(i, 'DotHealthPercent') ? scaled(i, 'DotHealthPercent', f.spiritPower) / 100 * f.targetHp * Math.min(dur, c.T) : 0;
+    const scourge = AP(i, 'MaxHealthPercentAsDPS') ? scaled(i, 'MaxHealthPercentAsDPS', f.spiritPower) / 100 * f.targetHp * Math.min(dur, c.T) : 0;
+    spirit = (dmg + dps + hpDot + scourge) * uses * f.spiritMult;
+    if (AP(i, 'TotalHealthRegen')) heal += scaled(i, 'TotalHealthRegen', f.spiritPower) * Math.min(1, c.T / Math.max(1, P(i, 'RegenDuration') || 1)) * uses;
+    if (AP(i, 'HealOnActivate')) heal += P(i, 'HealOnActivate') * uses;
+    if (AP(i, 'HealPercentAmount')) heal += P(i, 'HealPercentAmount') / 100 * f.myMaxHp * uses;
+    if (AP(i, 'HealPerStack')) heal += scaled(i, 'HealPerStack', f.spiritPower) * Math.min(P(i, 'MaxStacks') || 1, c.T) * uses;
+    const bar = AP(i, 'CombatBarrier') ? scaled(i, 'CombatBarrier', f.spiritPower) : AP(i, 'GuardianWardCombatBarrier');
+    if (bar) barrier += bar * uses;
+    // Echo Shard : relance le sort imprégné ; Refresher : relance tous les sorts
+    let extraCasts = 0;
+    if (i.cls === 'upgrade_ability_power_shard') extraCasts = Math.max(0, ...(f.abilityHits || []).map((h) => h.raw)) * uses;
+    if (i.cls === 'upgrade_ability_refresher') extraCasts = (f.abilityHits || []).reduce((a, h) => a + h.raw, 0) * use;
+    spirit += extraCasts * f.spiritMult * c.abilityHit;
+    return { spirit, heal, barrier };
+  }
+  // Effet actif chiffré par le modèle générique ?
+  function activeModeled(i) {
+    const keys = ['ActiveBonusFireRate', 'BonusFireRate', 'BaseAttackDamagePercent', 'BonusSpirit', 'BulletResist', 'BuffBulletResist', 'TechResist', 'BuffTechResist',
+      'ActiveBonusLifesteal', 'AbilityLifestealPercentHero', 'BulletArmorReduction', 'MagicResistReduction', 'FireRateSlow', 'OutgoingDamagePenaltyPercent', 'PercentDamage',
+      'FreezeDuration', 'TetherDuration', 'StunDuration', 'SlowPercent', 'MovementSpeedSlow', 'MaxSlowPercent', 'Damage', 'ImpactDamage', 'DPS', 'DotHealthPercent',
+      'MaxHealthPercentAsDPS', 'TotalHealthRegen', 'HealOnActivate', 'HealPercentAmount', 'HealPerStack', 'CombatBarrier', 'GuardianWardCombatBarrier'];
+    return keys.some((k) => AP(i, k)) || ['upgrade_ability_power_shard', 'upgrade_ability_refresher', 'upgrade_target_stun', 'upgrade_targeted_silence', 'upgrade_greater_withering_whip'].includes(i.cls);
+  }
+
   function itemStatus(item) {
     const proc = Object.prototype.hasOwnProperty.call(PROCS, item.cls) ? PROCS[item.cls] : undefined;
     const hasPassive = hasPassiveEffect(item);
     if (proc && proc.melee) return { code: 'partiel', why: 'effet de mêlée non modélisé' };
     if (proc && proc.util) return { code: item.active ? 'partiel' : 'util', why: 'effet utilitaire (déplacement, contrôle…) non chiffré' };
     if (hasPassive && proc === undefined) return { code: 'non', why: 'effet passif pas encore codé' };
-    if (item.active) return { code: 'partiel', why: 'actif non compté' };
+    if (item.active) return activeModeled(item) ? { code: 'estime', why: 'effet actif compté en valeur moyenne (utilisé dès qu\'il est prêt)' } : { code: 'partiel', why: 'effet actif utilitaire (déplacement, furtivité…) non chiffré' };
     if (proc && proc.est) return { code: 'estime', why: 'effet calculé avec des hypothèses à vérifier en sandbox' };
     return { code: 'ok', why: '' };
   }
@@ -510,6 +589,7 @@
       invest[slot] = { spent: sp, ...investBonus(slot, sp) };
     }
 
+    const activeRank = new Map(items.filter((i) => i.active).map((i, k) => [i.cls, k]));
     // 2. deux passages : le second donne aux effets conditionnels les infos du premier (balles touchées…)
     let f = null, out = null;
     for (let pass = 0; pass < 2; pass++) {
@@ -518,6 +598,7 @@
       for (const it of items) {
         const proc = PROCS[it.cls];
         if (proc && proc.mods) proc.mods(s, c, it, f);
+        if (it.active) activeMods(s, c, it, ACTIVE_USE[Math.min(2, activeRank.get(it.cls))]);
       }
       out = evaluate(hero, s, c, state, items, invest, target, lvl, std, f);
       f = out.f;
@@ -613,6 +694,13 @@
     // --- effets « après coup »
     const procs = [];
     let procBullet = 0, procSpirit = 0, heal = 0, barrier = 0, ehpBonus = 0;
+    const activeIdx = new Map(items.filter((i) => i.active).map((i, k) => [i.cls, k]));
+    for (const it of items) {
+      if (!it.active) continue;
+      const r = activeExtra(s, c, f, it, ACTIVE_USE[Math.min(2, activeIdx.get(it.cls))]);
+      procSpirit += r.spirit; heal += r.heal; barrier += r.barrier;
+      procs.push({ cls: it.cls, name: it.name + ' (actif)', bullet: 0, spirit: r.spirit, heal: r.heal, barrier: r.barrier, notes: activeIdx.get(it.cls) > 0 ? `${activeIdx.get(it.cls) + 1}e actif, utilisé moins souvent` : '' });
+    }
     for (const it of items) {
       const proc = PROCS[it.cls];
       if (!proc || !proc.extra) continue;
@@ -970,14 +1058,15 @@
       const popular = share >= topShare, rare = share <= medShare;
       const modelLikes = pos !== null && pos <= Math.max(10, nModel * 0.12), modelHates = pos !== null && pos >= nModel * 0.6;
       let v;
-      if (good && rare) v = { code: 'pepite', label: 'Pépite', text: `Peu acheté, mais les joueurs qui le prennent gagnent plus (+${dpts.toFixed(1).replace('.', ',')} pts).${modelLikes ? ' Le calcul l\'aime aussi : vraie piste à tester.' : ' Le calcul ne le met pas en avant : son intérêt vient peut-être de ce qu\'il ne chiffre pas.'}` };
-      else if (bad && popular) v = { code: 'piege', label: 'Piège ?', text: `Très acheté, mais les joueurs qui le prennent gagnent moins (${dpts.toFixed(1).replace('.', ',')} pts). Peut-être acheté par réflexe, ou quand la partie va déjà mal.` };
-      else if (good && popular) v = { code: 'sur', label: 'Valeur sûre', text: `Très acheté et gagnant (+${dpts.toFixed(1).replace('.', ',')} pts) : les joueurs ont raison.` };
-      else if (modelLikes && !popular && !bad) v = { code: 'papier', label: 'Bon sur le papier', text: `Le calcul le classe ${pos}e sur ${nModel}, mais les joueurs l'achètent peu. À essayer : soit c'est une ouverture, soit il a un défaut que le calcul ne voit pas.` };
-      else if (popular && modelHates) v = { code: 'joueurs', label: 'Les joueurs l\'aiment', text: `Très acheté alors que le calcul le classe loin (${pos}e). Sa force est sûrement ailleurs : farm, lane, déplacement, effet actif.` };
-      else if (bad) v = { code: 'faible', label: 'Plutôt faible', text: `Les joueurs qui le prennent gagnent moins (${dpts.toFixed(1).replace('.', ',')} pts).` };
-      else if (good) v = { code: 'bon', label: 'Plutôt bon', text: `Les joueurs qui le prennent gagnent plus (+${dpts.toFixed(1).replace('.', ',')} pts).` };
-      else v = { code: 'neutre', label: 'Neutre', text: 'Rien de marquant côté victoires.' };
+      const pts = `${Math.abs(dpts).toFixed(1).replace('.', ',')} points`;
+      if (good && rare) v = { code: 'pepite', label: 'Pépite', text: `Peu de joueurs le prennent, mais ceux qui le prennent gagnent plus souvent (${pts} de plus que la moyenne).${modelLikes ? ' Le calcul le trouve bon aussi. À essayer.' : ` Le calcul le classe seulement ${pos}e : il rate sûrement une partie de ce qu'il apporte. À essayer.`}` };
+      else if (bad && popular) v = { code: 'piege', label: 'Piège ?', text: `Beaucoup de joueurs le prennent, mais ils gagnent moins souvent (${pts} de moins que la moyenne). Acheté par habitude, ou quand la partie va déjà mal.` };
+      else if (good && popular) v = { code: 'sur', label: 'Valeur sûre', text: `Beaucoup de joueurs le prennent et ils gagnent plus souvent (${pts} de plus). Bon choix.` };
+      else if (modelLikes && !popular && !bad) v = { code: 'papier', label: 'Bon sur le papier', text: `Le calcul le classe ${pos}e sur ${nModel}, mais peu de joueurs le prennent. Soit c'est une bonne idée que peu de gens ont, soit il a un défaut que le calcul ne voit pas.` };
+      else if (popular && modelHates) v = { code: 'joueurs', label: 'Les joueurs l\'aiment', text: `Beaucoup de joueurs le prennent alors que le calcul le classe loin (${pos}e). Son intérêt est ailleurs : farm, lane, déplacement ou effet actif.` };
+      else if (bad) v = { code: 'faible', label: 'Plutôt faible', text: `Ceux qui le prennent gagnent moins souvent (${pts} de moins que la moyenne).` };
+      else if (good) v = { code: 'bon', label: 'Plutôt bon', text: `Ceux qui le prennent gagnent plus souvent (${pts} de plus que la moyenne).` };
+      else v = { code: 'neutre', label: 'Neutre', text: 'Ceux qui le prennent ne gagnent ni plus ni moins que les autres.' };
       return {
         item: it, n: r.n, share, wr: r.wr, delta: r.delta, reliable: r.reliable, sold: r.sold, pos, nModel, owned,
         dDps: m ? m.x.dDps : 0, dEhp: m ? m.x.dEhp : 0, story: m ? m.x.story : [], price: m ? m.x.price : it.cost,
@@ -1052,6 +1141,12 @@
       if (x.status.code === 'estime') cons.push('Effet calculé avec des hypothèses (à vérifier en jeu).');
       if (x.status.code === 'partiel') cons.push(it.active ? 'Son effet actif (à déclencher) n\'est pas compté.' : x.status.why + '.');
       if (x.extraSlot && free <= 3) cons.push(`Prend un emplacement (il en reste ${free}).`);
+      if (it.active) {
+        const nAct = owned.filter((c2) => idx.itemByCls.get(c2)?.active).length;
+        if (nAct === 1) cons.push('Ce serait ton 2e objet actif : c\'est déjà beaucoup à gérer en combat (compté à 55 % d\'utilisation).');
+        else if (nAct >= 2) cons.push(`Ce serait ton ${nAct + 1}e objet actif : c'est trop, tu ne les utiliseras pas tous (compté à 30 %).`);
+        else pros.push('Objet actif : à déclencher toi-même (compté comme utilisé dès qu\'il est prêt, 90 % du temps).');
+      }
       if (it.slot === 'spirit' && dmgType === 'ad' && !(ps && ps.share >= 0.05)) cons.push('Ton héros profite peu du spirit (les joueurs le jouent surtout à l\'arme).');
       if (it.slot === 'weapon' && dmgType === 'ap' && !(ps && ps.share >= 0.05)) cons.push('Ton héros se joue surtout aux sorts : l\'arme compte moins pour lui.');
       if (pop.length && !ps) cons.push('Rarement acheté par les joueurs à ce moment.');

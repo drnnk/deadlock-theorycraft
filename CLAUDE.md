@@ -26,6 +26,7 @@ courtes, concrètes, en français. Jamais de tiret cadratin.
 - Hypothèses non vérifiées en jeu : onglet « À vérifier » (`CHECKS` dans `src/app.js`). Quand
   l'utilisateur envoie une mesure du sandbox, en faire un test dans `test/engine.test.mjs`.
 
+- Objets actifs : modèle générique (activeMods / activeExtra) en valeur moyenne, utilisés dès qu'ils sont prêts ; 1er actif 90 %, 2e 55 %, 3e+ 30 % ; avertissement dès le 2e.
 - Deux réglages distincts : profil de combat (ARCHETYPES : durée, distance, priorité, part de vitalité) = comment on joue ; type de dégâts (STYLES : ad / ap / hybride, auto d'après les joueurs) = quels arbres d'items.
 
 ## Prochaines étapes

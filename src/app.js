@@ -567,7 +567,7 @@
         <div>
           <div class="name" style="font-size:17px">${esc(it.name)} <span class="tag">${fmt(x.price)}</span> <span class="vb v-${x.verdict.code}">${esc(x.verdict.label)}</span>${x.owned ? ' <span class="badge ok">dans ton build</span>' : ''}</div>
           <div class="story"><div>${esc(x.verdict.text)}</div></div>
-          <div class="sub">${fmt(x.share * 100, 1)} % des achats · ${fmt(x.wr * 100, 1)} % de victoires (<span class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '+' : ''}${fmt(d, 1)} pts</span>${x.reliable ? '' : ', pas fiable'}) · calcul : ${x.pos ? x.pos + 'e/' + x.nModel : '—'}</div>
+          <div class="sub">${fmt(x.share * 100, 1)} % des achats · ${fmt(x.wr * 100, 1)} % de victoires (<span class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '+' : ''}${fmt(d, 1)} points vs la moyenne</span>${x.reliable ? '' : ', écart trop petit pour conclure'}) · classement du calcul : ${x.pos ? x.pos + 'e sur ' + x.nModel : '—'}</div>
         </div>
         <div class="score"><small>dégâts ${pct(x.dDps)}</small><small>survie ${pct(x.dEhp)}</small></div>
         ${open ? `<div class="why">
@@ -576,7 +576,7 @@
           <b>Ce qu'il t'apporte maintenant</b> <small class="muted">(build actuel, vers ${fmt(m === null ? ins.nw / S.ctx.soulsPerMin : m, 0)} min)</small>
           <ul>${(x.story.length ? x.story : ['Rien de chiffrable sur les dégâts ou la survie.']).slice(0, 5).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
           <b>Mon avis</b>
-          <p style="margin:2px 0">${esc(x.verdict.text)}${x.status.code !== 'ok' ? ` Attention : ${esc(x.status.why)}.` : ''}${x.sold > 0.6 ? ` Revendu dans ${fmt(x.sold * 100)} % des cas : c'est un item de passage.` : x.sold < 0.15 ? ' Rarement revendu : on le garde jusqu\'à la fin.' : ''}</p>
+          <p style="margin:2px 0">${esc(x.verdict.text)}${x.status.code === 'estime' ? ' Son effet est en partie estimé par le calcul.' : x.status.code !== 'ok' ? ` Attention : ${esc(x.status.why)}.` : ''}${x.sold > 0.6 ? ` Revendu dans ${fmt(x.sold * 100)} % des cas : c'est un item de passage.` : x.sold < 0.15 ? ' Rarement revendu : on le garde jusqu\'à la fin.' : ''}</p>
           <div class="acts">${x.owned ? '<span class="note">Déjà dans ton build.</span>' : `<button class="btn small buy" data-pick="${esc(it.cls)}">Je prends ${esc(it.name)}</button>`}</div>
         </div>` : ''}
       </div>`;

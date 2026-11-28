@@ -135,3 +135,13 @@ test('atelier : au premier item, aucune carte au-dessus de 800 (tempo)', () => {
     for (const o of st.options) assert.ok(o.price <= 800, `${name} : ${o.name} à ${o.price}`);
   }
 });
+
+test('objets actifs : comptés, et moins utiles quand on en a déjà un', () => {
+  const s = { heroId: heroId('Haze'), items: ['upgrade_health'], souls: 0, netWorth: 12000 };
+  const alone = E.rank(s, {}).list.find((x) => x.cls === 'upgrade_surging_power');
+  assert.ok(alone.dDps > 0 || alone.dEhp > 0, 'Vampiric Burst rapporte quelque chose');
+  const withOne = E.rank({ ...s, items: [...s.items, 'upgrade_fury_trance'] }, {}).list.find((x) => x.cls === 'upgrade_surging_power');
+  assert.ok(withOne.dEhp < alone.dEhp, '2e actif moins utilisé');
+  const st = E.stepOptions({ heroId: heroId('Haze'), items: ['upgrade_fury_trance'], souls: 0 }, {});
+  for (const o of st.options.filter((o) => E.idx.itemByCls.get(o.cls).active)) assert.ok(o.cons.some((c) => /2e objet actif/.test(c)), o.name);
+});
