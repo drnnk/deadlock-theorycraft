@@ -832,7 +832,9 @@
     return Object.entries(STYLES).map(([key, st]) => {
       const path = buildPath(state, ctxIn, { style: key, steps: 30, budget, withFinal: true });
       const f = path.final;
-      return { key, label: st.label, path, souls: path.length ? path[path.length - 1].cumul : 0, total: f ? f.totals.total : 0, ehp: f ? f.totals.ehp : 0, ttk: f ? f.totals.ttk : Infinity, T: f ? f.ctx.T : 0, cc: f ? f.totals.ccTime : 0, slow: f ? f.cc.slowTime : 0, heal: f ? f.totals.heal : 0 };
+      return { key, label: st.label, path, souls: path.length ? path[path.length - 1].cumul : 0, total: f ? f.totals.total : 0, ehp: f ? f.totals.ehp : 0, ttk: f ? f.totals.ttk : Infinity, T: f ? f.ctx.T : 0, cc: f ? f.totals.ccTime : 0, slow: f ? f.cc.slowTime : 0, heal: f ? f.totals.heal : 0,
+        // puissance en duel : un duel est gagné par celui qui a le plus grand produit dégâts × PV effectifs
+        duel: f ? f.totals.dps * f.totals.ehp : 0 };
     });
   }
 

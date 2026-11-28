@@ -237,14 +237,16 @@
 
   function compareBlock() {
     const rows = E.compareStyles(S, S.ctx, 20000);
-    const best = { total: Math.max(...rows.map((x) => x.total)), ehp: Math.max(...rows.map((x) => x.ehp)), cc: Math.max(...rows.map((x) => x.cc)), heal: Math.max(...rows.map((x) => x.heal)) };
+    const best = { total: Math.max(...rows.map((x) => x.total)), ehp: Math.max(...rows.map((x) => x.ehp)), cc: Math.max(...rows.map((x) => x.cc)), heal: Math.max(...rows.map((x) => x.heal)), duel: Math.max(...rows.map((x) => x.duel)) };
+    const delta = (v, b) => (b > 0 && v < b * 0.995 ? ` <small class="down">${fmt((v / b - 1) * 100)} %</small>` : (b > 0 ? ' <small class="up">max</small>' : ''));
     return `<div class="card" style="margin-bottom:10px"><h3>Les styles comparés (environ 20 000 âmes d'achats chacun)</h3>
-      <div class="scroll"><table class="t"><thead><tr><th>Style</th><th class="n">Âmes</th><th class="n">Dégâts en ${rows[0].T} s</th><th class="n">PV effectifs</th><th class="n">Contrôle</th><th class="n">Soins</th><th class="n">Tue la cible en</th><th>Premiers achats</th></tr></thead><tbody>
+      <div class="scroll"><table class="t"><thead><tr><th>Style</th><th class="n">Âmes</th><th class="n">Duel</th><th class="n">Dégâts en ${rows[0].T} s</th><th class="n">PV effectifs</th><th class="n">Contrôle</th><th class="n">Soins</th><th class="n">Tue la cible en</th><th>Premiers achats</th></tr></thead><tbody>
       ${rows.map((x) => `<tr><td><button class="btn small ghost" data-style="${x.key}" style="padding:2px 8px">${esc(x.label)}</button></td><td class="n">${fmt(x.souls)}</td>
-        <td class="n ${x.total >= best.total * 0.98 ? 'up' : ''}">${fmt(x.total)}</td><td class="n ${x.ehp >= best.ehp * 0.98 ? 'up' : ''}">${fmt(x.ehp)}</td><td class="n ${x.cc >= best.cc * 0.98 && x.cc > 0 ? 'up' : ''}">${fmt(x.cc, 1)} s${x.slow > 0.5 ? ` <small class="muted">+${fmt(x.slow, 1)} s ralenti</small>` : ''}</td><td class="n ${x.heal >= best.heal * 0.98 ? 'up' : ''}">${fmt(x.heal)}</td><td class="n">${fmt(x.ttk, 1)} s</td>
+        <td class="n"><b>${fmt(x.duel / best.duel * 100)}</b>${delta(x.duel, best.duel)}</td>
+        <td class="n">${fmt(x.total)}${delta(x.total, best.total)}</td><td class="n">${fmt(x.ehp)}${delta(x.ehp, best.ehp)}</td><td class="n">${fmt(x.cc, 1)} s${x.slow > 0.5 ? ` <small class="muted">+${fmt(x.slow, 1)} s ralenti</small>` : ''}</td><td class="n">${fmt(x.heal)}${delta(x.heal, best.heal)}</td><td class="n">${fmt(x.ttk, 1)} s</td>
         <td><small>${esc(x.path.slice(0, 4).map((st) => st.name).join(' > '))}</small></td></tr>`).join('')}
       </tbody></table></div>
-      <p class="note">Contrôle = secondes où la cible est étourdie, immobilisée ou endormie (compte pour moitié). Soins = tout ce que tu récupères pendant le combat (sorts, items, vol de vie, régénération). Même budget, mêmes réglages. Les sorts sont calculés de façon générique (dégâts, soins, contrôles) : les effets spéciaux (zones, cumuls, invocations) restent approximatifs, un écart faible ne tranche pas.</p></div>`;
+      <p class="note"><b>Duel</b> = dégâts par seconde × PV effectifs, ramené à 100 pour le meilleur style. En 1 contre 1, celui qui a le plus grand produit gagne : −30 % de dégâts se compensent par +43 % de survie, pas par +30 %. Les écarts en % (en rouge) se lisent par rapport au meilleur de la colonne. Ça ne mesure pas le rôle en équipe (encaisser pour les autres, contrôler, soigner les alliés). Contrôle = secondes où la cible est étourdie, immobilisée ou endormie (compte pour moitié). Soins = tout ce que tu récupères pendant le combat (sorts, items, vol de vie, régénération). Même budget, mêmes réglages. Les sorts sont calculés de façon générique (dégâts, soins, contrôles) : les effets spéciaux (zones, cumuls, invocations) restent approximatifs, un écart faible ne tranche pas.</p></div>`;
   }
 
   // Encadré « conseil » : quoi acheter et pourquoi, sans clic.
