@@ -272,7 +272,7 @@
           <span>Survie ${pct(o.dEhp)}</span><div class="bar"><i class="c-vitality" style="width:${Math.max(0, o.dEhp) / maxV * 100}%"></i></div></div>
           ${top ? '' : `<div class="note">Recommandation : ${fmt(o.rankScore * 100)} % de mon choix</div>`}
         </div></div>
-        <div class="what"><b>Ce qu'il fait (texte du jeu)</b>${gameTipHtml(it)}${E.PROCS[o.cls]?.note ? `<p class="note" style="margin:4px 0 0">Mon calcul : ${esc(E.PROCS[o.cls].note)}</p>` : ''}</div>
+        <div class="what"><b>Ce qu'il fait</b>${gameTipHtml(it)}${E.PROCS[o.cls]?.note ? `<p class="note" style="margin:4px 0 0">Mon calcul : ${esc(E.PROCS[o.cls].note)}</p>` : ''}</div>
         <div class="opt-body">
           ${list('Pourquoi le prendre', 'up', o.pros, 3)}
           ${list('Les points faibles', 'down', o.cons, 3)}
@@ -671,7 +671,7 @@
         </div>
         <div class="score"><small>dégâts ${pct(x.dDps)}</small><small>survie ${pct(x.dEhp)}</small></div>
         ${open ? `<div class="why">
-          <b>Ce qu'il fait (texte du jeu)</b>
+          <b>Ce qu'il fait</b>
           ${gameTipHtml(it)}
           <b>Ce qu'il t'apporte maintenant</b> <small class="muted">(build actuel, vers ${fmt(m === null ? ins.nw / S.ctx.soulsPerMin : m, 0)} min)</small>
           <ul>${(x.story.length ? x.story : ['Rien de chiffrable sur les dégâts ou la survie.']).slice(0, 5).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
@@ -851,7 +851,7 @@
       <div class="dlg-head">${itemIcon(it, 56)}<div style="flex:1"><div class="hero-name" style="font-size:22px">${esc(it.name)}</div>
         <div class="sub"><span class="tag">${x && x.price < it.cost ? `<s>${fmt(it.cost)}</s> ` : ''}${fmt(x ? x.price : it.cost)}</span> ${SLOT_FR[it.slot]} · tier ${it.tier} ${kindBadge(it)} ${ins ? `<span class="vb v-${ins.verdict.code}">${esc(ins.verdict.label)}</span>` : ''}</div></div>
         <button class="btn" data-close="1">Fermer</button></div>
-      <h4>Ce qu'il fait (texte du jeu)</h4>
+      <h4>Ce qu'il fait</h4>
       ${gameTipHtml(it)}${E.PROCS[cls]?.note ? `<p class="note" style="margin:4px 0 0">Mon calcul : ${esc(E.PROCS[cls].note)}</p>` : ''}
       ${x ? `<h4>Ce qu'il t'apporte avec ton build actuel</h4><p class="note" style="margin:0">Dégâts ${pct(x.dDps, 1)} · survie ${pct(x.dEhp, 1)} sur un combat de ${rk.before.ctx.T} s</p>
         <ul>${(x.story.length ? x.story : ['Rien de chiffrable sur les dégâts ou la survie.']).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : owned ? '<p class="note">Déjà dans ton build.</p>' : ''}
