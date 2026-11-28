@@ -304,3 +304,9 @@ footer { text-align: center; font-size: 13px; color: #aab6cf; padding: 10px 16px
 .step .score small { display: block; }
 .path { margin-bottom: 8px; }
 @media (max-width: 600px) { .step { grid-template-columns: 30px 40px minmax(0, 1fr); } .step .score { grid-column: 3; text-align: left; } .step .icon { width: 40px !important; height: 40px !important; } .step .num { width: 30px; height: 30px; font-size: 18px; } }
+
+.chart { width: 100%; height: auto; display: block; max-width: 640px; }
+.chart .ax { font: 500 12px var(--font-ui); fill: var(--ink-soft); }
+.chart .ax.t { font-weight: 700; }
+.chart .lb { font: 700 13px var(--font-ui); fill: var(--ink); paint-order: stroke; stroke: var(--paper); stroke-width: 3px; }
+.chart .dot:hover circle:nth-of-type(2) { r: 8; }

@@ -14,6 +14,7 @@ courtes, concrètes, en français. Jamais de tiret cadratin.
   automatiquement ; effets passifs codés à la main dans `PROCS` (clé = `class_name` de l'item).
 - `src/app.js`, `src/style.css`, `src/index.html` : interface. `scripts/build.mjs` assemble un seul
   fichier `dist/index.html` (publié sur la branche `gh-pages`).
+- `buildCode` (engine) : code de build collable en jeu = Base64(trame zstd brute(protobuf)), champ 1 hero_build_id ≠ 0 obligatoire, items par id numérique. Non testé en jeu par nous.
 - `.github/workflows/update.yml` : toutes les heures, mise à jour + tests + publication + issue « patch ».
 
 ## Règles

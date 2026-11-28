@@ -25,6 +25,7 @@
     ctx: { ...E.DEFAULT_CTX }, minute: 6, tab: 'buy', shopSlot: 'weapon', heroNW: 15000,
   }, saved || {});
   S.ctx = { ...E.DEFAULT_CTX, ...(S.ctx || {}) };
+  if ((S.v || 0) < 2) { S.ctx.preset = 'auto'; S.ctx.distance = 'auto'; S.ctx.target = 'auto'; S.v = 2; } // passage aux réglages automatiques
   if (!E.idx.heroById.has(S.heroId)) S.heroId = defaultHero;
   S.items = S.items.filter((c) => itemBy(c));
   const ui = { open: null, shopQuery: '', heroQuery: '' };
@@ -69,6 +70,7 @@
     }).join('');
 
     const c = S.ctx;
+    const allAuto = c.preset === 'auto' && c.distance === 'auto' && c.target === 'auto' && !c.targetOverride;
     const chip = (key, val, label, extra = '') => `<button class="chip ${c[key] === val ? 'on' : ''}" data-ctx="${key}" data-val="${esc(val)}">${label}${extra}</button>`;
     const t = r.target;
     $('#side').innerHTML = `
@@ -101,15 +103,17 @@
       </section>
 
       <section class="paper s-ctx">
-        <h2>Hypothèses du combat</h2>
-        <div class="group"><div class="lbl">Durée</div><div class="chips">${Object.entries(E.PRESETS).map(([k, p]) => chip('preset', k, p.label, ` <small>${p.T} s</small>`)).join('')}</div></div>
-        <div class="group"><div class="lbl">Distance</div><div class="chips">${Object.entries(E.DISTANCES).map(([k, p]) => chip('distance', k, p.label, ` <small>${p.m} m</small>`)).join('')}</div></div>
+        <h2>Réglages du combat</h2>
+        <p class="note" style="margin:0">${allAuto ? 'Tout est réglé automatiquement pour ton héros, tu n\'as rien à toucher : ' : 'Réglages personnalisés : '}combat de ${r.ctx.T} s, ${r.ctx.distAuto ? (r.ctx.dists[0][1] > 0.5 ? 'surtout de près (fusil à pompe)' : 'à mi-distance la plupart du temps') : `cible à ${r.ctx.distM} m`}, cible ${t.auto ? 'au même niveau que toi' : t.label.toLowerCase()}.</p>
+        <details class="adv" ${allAuto ? '' : 'open'}><summary>Changer les réglages (facultatif)</summary>
+        <div class="group"><div class="lbl">Durée</div><div class="chips">${chip('preset', 'auto', 'Auto', ` <small>${E.AUTO_FIGHT.T} s</small>`)}${Object.entries(E.PRESETS).map(([k, p]) => chip('preset', k, p.label, ` <small>${p.T} s</small>`)).join('')}</div></div>
+        <div class="group"><div class="lbl">Distance</div><div class="chips">${chip('distance', 'auto', 'Auto')}${Object.entries(E.DISTANCES).map(([k, p]) => chip('distance', k, p.label, ` <small>${p.m} m</small>`)).join('')}</div></div>
         <div class="group"><div class="lbl">Cible</div><div class="chips">${chip('target', 'auto', 'Auto')}${Object.entries(E.TARGETS).map(([k, p]) => chip('target', k, p.label)).join('')}</div>
           <div class="note" style="margin-top:4px">${t.auto ? 'Auto : même nombre d\'âmes que toi. ' : ''}${fmt(t.hp)} PV · armure balles ${fmt(t.bulletRes * 100)} % · résistance spirit ${fmt(t.spiritRes * 100)} %${t.estimated ? ' (estimation)' : ''}</div></div>
         <div class="group"><div class="lbl">Priorité</div>
           <div class="range"><span>Dégâts</span><input type="range" id="weight" min="0" max="1" step="0.05" value="${c.weight}" aria-label="Priorité dégâts ou survie"><span>Survie</span></div>
         </div>
-        <details class="adv"><summary>Réglages avancés</summary>
+        <details class="adv"><summary>Encore plus de réglages</summary>
           <div class="fields">
             ${field('accuracy', 'Balles qui touchent (%)', 100)}
             ${field('headshot', 'Tirs à la tête, parmi les balles qui touchent (%)', 100)}
@@ -129,6 +133,7 @@
             </div>
           </div>
           <button class="btn small ghost" data-reset-ctx="1" style="margin-top:8px">Valeurs par défaut</button>
+        </details>
         </details>
       </section>`;
   }
@@ -230,9 +235,58 @@
           <div class="score"><b class="${st.dDps > 0.001 ? 'up' : ''}">${st.dDps > 0.001 ? pct(st.dDps) : ''}</b><small>${st.dDps > 0.001 ? 'de dégâts' : ''}</small><small>${st.dEhp > 0.001 ? `survie ${pct(st.dEhp)}` : ''}</small><small>${fmt(st.cumul)} âmes au total</small></div>
         </li>`;
       }).join('')}</ol>
-      <p class="note">Calculé avec tes réglages (durée, distance, priorité). Chaque étape part de la précédente. Un item moins cher arrive plus tôt : à rentabilité égale, l'ordre le place avant. Plus la partie avance, plus un emplacement vaut cher : l'ordre évite de remplir ton build de petits items. Le farm et la tenue en lane ne sont pas encore comptés. ${steps[0] && S.items.length === 0 ? '' : ''}Quand tu achètes, ajoute l'item à ton build : l'ordre se recalcule.</p>
+      <p class="note">Calculé pour ton héros (réglages automatiques sauf si tu les changes). Chaque étape part de la précédente. Un item moins cher arrive plus tôt : à rentabilité égale, l'ordre le place avant. Plus la partie avance, plus un emplacement vaut cher : l'ordre évite de remplir ton build de petits items. Le farm et la tenue en lane ne sont pas encore comptés. ${steps[0] && S.items.length === 0 ? '' : ''}Quand tu achètes, ajoute l'item à ton build : l'ordre se recalcule.</p>
       <div class="quick"><button data-own="${esc(steps[0].cls)}">J'ai acheté ${esc(steps[0].name)}</button><button data-export="1">Recréer ce build en jeu</button></div>
     </div>`;
+  }
+
+  // Nuage dégâts (horizontal) × survie (vertical). Les courbes en pointillés relient les builds de même
+  // puissance en duel (dégâts × survie constant) : un point au-dessus d'une courbe la bat.
+  function styleChart(rows, best) {
+    const W = 560, H = 300, L = 58, R = 16, Tp = 14, B = 40;
+    const xMax = best.total * 1.12, yMax = best.ehp * 1.12;
+    const X = (v) => L + (v / xMax) * (W - L - R), Y = (v) => H - B - (v / yMax) * (H - Tp - B);
+    const iso = [1, 0.75, 0.5].map((lvl) => {
+      const pts = [];
+      for (let k = 0; k <= 60; k++) {
+        const x = xMax * (0.06 + 0.94 * k / 60);
+        const y = lvl * best.duel * rows[0].T / x; // duel = (dégâts / T) × PV effectifs
+        if (y <= yMax * 1.02) pts.push(`${X(x).toFixed(1)},${Y(Math.min(y, yMax)).toFixed(1)}`);
+      }
+      const lx = xMax * 0.99, ly = lvl * best.duel * rows[0].T / lx;
+      return `<polyline points="${pts.join(' ')}" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" stroke-dasharray="4 4" opacity=".7"/>
+        ${ly <= yMax ? `<text x="${X(lx)}" y="${Y(ly) + 14}" text-anchor="end" class="ax">duel ${lvl * 100}</text>` : ''}`;
+    }).join('');
+    const ticks = (max, n) => Array.from({ length: n + 1 }, (_, k) => max * k / n);
+    const grid = ticks(yMax, 4).map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--paper-edge)" stroke-width="1" opacity=".6"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" class="ax">${fmt(v)}</text>`).join('')
+      + ticks(xMax, 4).map((v) => `<text x="${X(v)}" y="${H - B + 16}" text-anchor="middle" class="ax">${fmt(v)}</text>`).join('');
+    // étiquettes : on essaie à droite, à gauche, au-dessus, en dessous, et on garde la première place libre
+    const pts = rows.map((x) => ({ x, cx: X(x.total), cy: Y(x.ehp) }));
+    const boxes = pts.map((p) => ({ x0: p.cx - 7, x1: p.cx + 7, y0: p.cy - 7, y1: p.cy + 7 }));
+    const hit = (bx) => boxes.some((o) => bx.x0 < o.x1 && bx.x1 > o.x0 && bx.y0 < o.y1 && bx.y1 > o.y0) || bx.x0 < L || bx.x1 > W - 2 || bx.y0 < 0 || bx.y1 > H - B;
+    const dots = pts.sort((p, q) => q.cy - p.cy).map(({ x, cx, cy }) => {
+      const top = x.duel >= best.duel * 0.999;
+      const text = `${x.label} · ${fmt(x.duel / best.duel * 100)}`;
+      const tw = text.length * 6.6 + 4;
+      const cands = [[cx + 10, cy + 4, 'start'], [cx - 10, cy + 4, 'end'], [cx, cy - 12, 'middle'], [cx, cy + 20, 'middle'], [cx + 10, cy - 12, 'start'], [cx - 10, cy + 20, 'end']];
+      let pick = cands[0];
+      for (const c of cands) {
+        const x0 = c[2] === 'start' ? c[0] : c[2] === 'end' ? c[0] - tw : c[0] - tw / 2;
+        const bx = { x0, x1: x0 + tw, y0: c[1] - 11, y1: c[1] + 3 };
+        if (!hit(bx)) { pick = c; boxes.push(bx); break; }
+      }
+      return `<g class="dot"><title>${esc(x.label)} : ${fmt(x.total)} dégâts, ${fmt(x.ehp)} PV effectifs, duel ${fmt(x.duel / best.duel * 100)}</title>
+        <circle cx="${cx}" cy="${cy}" r="12" fill="transparent"/>
+        <circle cx="${cx}" cy="${cy}" r="${top ? 7 : 5.5}" fill="${top ? 'var(--weapon)' : 'var(--ink)'}" stroke="var(--paper)" stroke-width="2"/>
+        <text x="${pick[0]}" y="${pick[1]}" text-anchor="${pick[2]}" class="lb">${esc(text)}</text></g>`;
+    }).join('');
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Dégâts et survie de chaque style de build">
+      ${grid}${iso}
+      <line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="var(--ink-soft)"/><line x1="${L}" x2="${L}" y1="${Tp}" y2="${H - B}" stroke="var(--ink-soft)"/>
+      <text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle" class="ax t">Dégâts en ${rows[0].T} s →</text>
+      <text x="14" y="${(Tp + H - B) / 2}" text-anchor="middle" class="ax t" transform="rotate(-90 14 ${(Tp + H - B) / 2})">PV effectifs →</text>
+      ${dots}</svg>
+      <p class="note" style="margin:2px 0 8px">À droite = plus de dégâts, en haut = plus de survie. Chaque pointillé relie les builds de même force en duel : plus un point est loin vers le coin en haut à droite, mieux c'est.</p>`;
   }
 
   function compareBlock() {
@@ -240,6 +294,7 @@
     const best = { total: Math.max(...rows.map((x) => x.total)), ehp: Math.max(...rows.map((x) => x.ehp)), cc: Math.max(...rows.map((x) => x.cc)), heal: Math.max(...rows.map((x) => x.heal)), duel: Math.max(...rows.map((x) => x.duel)) };
     const delta = (v, b) => (b > 0 && v < b * 0.995 ? ` <small class="down">${fmt((v / b - 1) * 100)} %</small>` : (b > 0 ? ' <small class="up">max</small>' : ''));
     return `<div class="card" style="margin-bottom:10px"><h3>Les styles comparés (environ 20 000 âmes d'achats chacun)</h3>
+      ${styleChart(rows, best)}
       <div class="scroll"><table class="t"><thead><tr><th>Style</th><th class="n">Âmes</th><th class="n">Duel</th><th class="n">Dégâts en ${rows[0].T} s</th><th class="n">PV effectifs</th><th class="n">Contrôle</th><th class="n">Soins</th><th class="n">Tue la cible en</th><th>Premiers achats</th></tr></thead><tbody>
       ${rows.map((x) => `<tr><td><button class="btn small ghost" data-style="${x.key}" style="padding:2px 8px">${esc(x.label)}</button></td><td class="n">${fmt(x.souls)}</td>
         <td class="n"><b>${fmt(x.duel / best.duel * 100)}</b>${delta(x.duel, best.duel)}</td>
@@ -514,10 +569,18 @@
       }).join('')}</div></div>`;
     }).join('');
     ui.exportText = lines.join('\n');
+    const cats = phases.map(([label, test]) => ({ name: label, items: steps.filter(test).map((st) => itemBy(st.cls).id) })).filter((x) => x.items.length);
+    if (owned.length) cats.unshift({ name: 'Déjà acheté', items: owned.map((i) => i.id) });
+    ui.exportCode = E.buildCode({ heroId: hero.id, name, desc: 'Ordre d\'achat calculé par Atelier de Theorycraft (drnnk.github.io/deadlock-theorycraft)', categories: cats });
     d.innerHTML = `<div class="paper">
       <div class="dlg-head"><div class="title-strip" style="font-size:20px">RECRÉER EN JEU<small>${esc(hero.name.toUpperCase())}</small></div>
-        <button class="btn" data-copy="1">Copier la liste</button><button class="btn" data-close="1">Fermer</button></div>
-      <p class="note">Deadlock ne permet pas d'importer un build. Dans le jeu : <b>Héros</b> → ${esc(hero.name)} → <b>Builds</b> → <b>Nouveau build</b>. Nomme-le <b>${esc(name)}</b>, crée trois catégories <b>Début</b>, <b>Milieu</b> et <b>Fin</b>, puis ajoute les items dans cet ordre. Les noms sont en anglais ; si ton jeu est en français, repère-toi aux icônes et aux couleurs (orange arme, vert vitalité, violet spirit).</p>
+        <button class="btn buy" data-copycode="1">Copier le code pour le jeu</button><button class="btn" data-copy="1">Copier la liste</button><button class="btn" data-close="1">Fermer</button></div>
+      <div class="card" style="margin-bottom:10px"><h3>Importer en 3 clics</h3><ol style="margin:4px 0 0;padding-left:20px">
+        <li>Clique <b>Copier le code pour le jeu</b>.</li>
+        <li>Dans Deadlock : <b>Héros</b> → ${esc(hero.name)} → <b>Builds</b> → <b>Nouveau build</b> (ou ouvre un build à remplacer).</li>
+        <li>Dans l'éditeur, clique <b>Coller</b> (icône presse-papiers). Le build ouvert est remplacé par celui-ci, puis enregistre.</li></ol>
+        <p class="note" style="margin:6px 0 0">Format du code relevé par des outils de la communauté, pas encore testé de mon côté : dis-moi si le jeu le refuse. Sinon, recrée-le à la main avec la liste ci-dessous.</p>
+        <details style="margin-top:6px"><summary class="note">Voir le code</summary><textarea readonly style="width:100%;height:70px;font-size:12px">${esc(ui.exportCode)}</textarea></details></div>
       ${blocks}
       <p class="note">Ordre calculé avec ton style « ${esc(E.STYLES[style].label)} » et tes réglages actuels.</p></div>`;
     if (!d.open) d.showModal();
@@ -563,6 +626,11 @@
     if (d.resetCtx) { S.ctx = { ...E.DEFAULT_CTX }; profilesCache = null; render(); return; }
     if (d.style) { S.style = d.style; render(); return; }
     if (d.export) { dlgKind = 'export'; openExport(); return; }
+    if (d.copycode) {
+      const done = () => { t.textContent = 'Code copié ✓'; setTimeout(() => { t.textContent = 'Copier le code pour le jeu'; }, 1500); };
+      try { navigator.clipboard.writeText(ui.exportCode).then(done, () => { prompt('Copie ce code :', ui.exportCode); }); } catch (e) { prompt('Copie ce code :', ui.exportCode); }
+      return;
+    }
     if (d.copy) {
       const done = () => { t.textContent = 'Copié ✓'; setTimeout(() => { t.textContent = 'Copier la liste'; }, 1500); };
       try { navigator.clipboard.writeText(ui.exportText).then(done, () => { prompt('Copie ce texte :', ui.exportText); }); } catch (e) { prompt('Copie ce texte :', ui.exportText); }

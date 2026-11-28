@@ -102,3 +102,21 @@ test('ordre d\'achat : on ne revend que pour acheter plus cher', () => {
     assert.ok(st.cost > sold.cost, `${st.name} (${st.cost}) en revendant ${sold.name} (${sold.cost})`);
   }
 });
+
+test('code de build pour le jeu : Base64 d\'une trame zstd, protobuf lisible', () => {
+  const h = G.heroes.find((x) => x.name === 'Haze');
+  const ids = G.items.slice(0, 3).map((i) => i.id);
+  const code = E.buildCode({ heroId: h.id, name: 'Test', categories: [{ name: 'Début', items: ids }] });
+  assert.ok(code.startsWith('KLUv/'), code.slice(0, 10));
+  const bytes = Buffer.from(code, 'base64');
+  assert.deepEqual([...bytes.subarray(0, 4)], [0x28, 0xb5, 0x2f, 0xfd]);
+  const hl = bytes[4] === 0x20 ? 2 : 3;
+  const p = bytes.subarray(4 + hl + 3);
+  // champ 1 (hero_build_id) = 1, puis champ 2 = id du héros
+  assert.equal(p[0], 0x08); assert.equal(p[1], 1); assert.equal(p[2], 0x10);
+  // les ids d'items apparaissent en varint dans la charge utile
+  const varint = (v) => { const o = []; let n = BigInt(v); do { let b = Number(n & 0x7fn); n >>= 7n; if (n) b |= 0x80; o.push(b); } while (n); return Buffer.from(o); };
+  for (const id of ids) assert.ok(p.includes(varint(id)), `item ${id}`);
+  const blockSize = (bytes[4 + hl] | (bytes[4 + hl + 1] << 8) | (bytes[4 + hl + 2] << 16)) >> 3;
+  assert.equal(blockSize, p.length);
+});

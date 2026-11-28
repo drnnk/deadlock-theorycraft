@@ -23,6 +23,12 @@
     teamfight: { label: 'Teamfight', T: 12 },
     long: { label: 'Teamfight long', T: 25 },
   };
+  // Réglages automatiques : combat typique de 10 s ; distance selon l'arme (fusil à pompe = surtout de près).
+  const AUTO_FIGHT = { label: 'Auto', T: 10 };
+  function autoDists(hero) {
+    const shotgun = (hero.weapon.bullets || 1) >= 4;
+    return shotgun ? [[8, 0.75], [22, 0.25]] : [[8, 0.35], [22, 0.65]];
+  }
   const DISTANCES = { proche: { label: 'Proche', m: 8 }, moyenne: { label: 'Moyenne', m: 18 }, loin: { label: 'Loin', m: 32 } };
   // Cibles par défaut : PV et résistances ESTIMÉS (réglables dans l'interface).
   const TARGETS = {
@@ -31,7 +37,7 @@
     late: { label: 'Fin', souls: 45000, bulletRes: 0.3, spiritRes: 0.3 },
   };
   const DEFAULT_CTX = {
-    preset: 'echange', distance: 'moyenne', target: 'auto',
+    preset: 'auto', distance: 'auto', target: 'auto',
     accuracy: 0.6, headshot: 0.2, // % des balles qui touchent ; % des balles touchées qui sont des tirs à la tête
     hpAbove65: 0.5, hpBelow50: 0.3, enemyAbove50: 0.5, // fractions du combat (valeurs moyennes)
     incomingBullet: 0.5, // part des dégâts reçus qui sont des balles
@@ -133,10 +139,10 @@
   const fightFrac = (T, delay) => clamp((T - delay) / T, 0, 1);
   const PROCS = {
     // --- portée
-    upgrade_close_range: { note: 'Bonus de dégâts d\'arme si la cible est à moins de 15 m.', mods: (s, c, i) => { if (c.distM <= P(i, 'CloseRangeBonusDamageRange')) s.weaponPct += P(i, 'CloseRangeBonusWeaponPower') / 100; } },
-    upgrade_close_quarter_combat: { note: 'Point Blank : bonus d\'arme à moins de 15 m (le ralentissement n\'est pas compté).', mods: (s, c, i) => { if (c.distM <= P(i, 'CloseRangeBonusDamageRange')) s.weaponPct += P(i, 'CloseRangeBonusWeaponPower') / 100; } },
-    upgrade_long_range: { note: 'Bonus de dégâts d\'arme au-delà de 15 m.', mods: (s, c, i) => { if (c.distM >= P(i, 'LongRangeBonusWeaponPowerMinRange')) s.weaponPct += P(i, 'LongRangeBonusWeaponPower') / 100; } },
-    upgrade_sharpshooter: { note: 'Bonus de dégâts d\'arme au-delà de 15 m.', mods: (s, c, i) => { if (c.distM >= P(i, 'LongRangeBonusWeaponPowerMinRange')) s.weaponPct += P(i, 'LongRangeBonusWeaponPower') / 100; } },
+    upgrade_close_range: { note: 'Bonus de dégâts d\'arme si la cible est à moins de 15 m.', mods: (s, c, i) => { s.weaponPct += near(c, P(i, 'CloseRangeBonusDamageRange')) * P(i, 'CloseRangeBonusWeaponPower') / 100; } },
+    upgrade_close_quarter_combat: { note: 'Point Blank : bonus d\'arme à moins de 15 m (le ralentissement n\'est pas compté).', mods: (s, c, i) => { s.weaponPct += near(c, P(i, 'CloseRangeBonusDamageRange')) * P(i, 'CloseRangeBonusWeaponPower') / 100; } },
+    upgrade_long_range: { note: 'Bonus de dégâts d\'arme au-delà de 15 m.', mods: (s, c, i) => { s.weaponPct += far(c, P(i, 'LongRangeBonusWeaponPowerMinRange')) * P(i, 'LongRangeBonusWeaponPower') / 100; } },
+    upgrade_sharpshooter: { note: 'Bonus de dégâts d\'arme au-delà de 15 m.', mods: (s, c, i) => { s.weaponPct += far(c, P(i, 'LongRangeBonusWeaponPowerMinRange')) * P(i, 'LongRangeBonusWeaponPower') / 100; } },
     // --- seuils de vie
     upgrade_regenerating_bullet_shield: { est: true, note: 'Actif quand tu es au-dessus de 65 % de vie (part du combat réglable).', mods: (s, c, i) => { s.weaponPct += c.hpAbove65 * P(i, 'BaseAttackDamagePercent') / 100; s.fireRatePct += c.hpAbove65 * P(i, 'BonusFireRate') / 100; } },
     upgrade_hollow_point_rounds: { est: true, note: 'Au-dessus de 65 % de vie : dégâts d\'arme et réduction d\'armure balles.', mods: (s, c, i) => { s.weaponPct += c.hpAbove65 * P(i, 'BaseAttackDamagePercent') / 100; s.bulletShredList.push(c.hpAbove65 * Math.abs(P(i, 'BulletArmorReduction')) / 100); } },
@@ -184,7 +190,7 @@
     upgrade_resonant_healing: { est: true, note: 'Infliger des dégâts spirit donne de la régénération.', mods: (s, c, i, f) => { if (f && f.spiritSources) s.regen += fightFrac(c.T, f.firstSpiritAt) * P(i, 'Regeneration'); } },
     upgrade_magic_burst: { est: true, note: 'Mystic Burst : un sort de plus de 80 dégâts inflige des dégâts en plus (recharge 14 s).', extra: (s, c, f, i) => burstProc(c, f, i, P(i, 'MinimumDamage'), (dmg) => scaled(i, 'Damage', f.spiritPower) * f.spiritMult) },
     upgrade_magic_shock: { est: true, note: 'Mystic Shock : sort de plus de 165 dégâts → dégâts en plus + % PV actuels, ignore la résistance.', extra: (s, c, f, i) => burstProc(c, f, i, P(i, 'MinimumDamage'), () => (scaled(i, 'Damage', f.spiritPower) + P(i, 'CurrentHealthDamage') / 100 * f.targetHp * 0.75) * f.spiritAmpMult) },
-    upgrade_tech_damage_pulse: { est: true, note: 'Impulsion de dégâts spirit toutes les 1,4 s si un ennemi est à moins de 9 m.', extra: (s, c, f, i) => (c.distM <= P(i, 'DamagePulseRadius') ? { spirit: Math.floor(c.T / P(i, 'AbilityCooldown')) * scaled(i, 'DamagePulseAmount', f.spiritPower) * f.spiritMult } : { notes: 'cible trop loin' }) },
+    upgrade_tech_damage_pulse: { est: true, note: 'Impulsion de dégâts spirit toutes les 1,4 s si un ennemi est à moins de 9 m.', extra: (s, c, f, i) => (near(c, P(i, 'DamagePulseRadius')) > 0 ? { spirit: near(c, P(i, 'DamagePulseRadius')) * Math.floor(c.T / P(i, 'AbilityCooldown')) * scaled(i, 'DamagePulseAmount', f.spiritPower) * f.spiritMult } : { notes: 'cible trop loin' }) },
     upgrade_spirit_burn: { est: true, note: 'Plus de 500 dégâts spirit en 5 s → explosion et brûlure.', extra: (s, c, f, i) => (f.spiritRaw >= P(i, 'DamageThreshold') ? { spirit: (P(i, 'ExplosionDamage') + scaled(i, 'DPS', f.spiritPower) * Math.min(P(i, 'DebuffDuration'), c.T / 2)) * f.spiritMult } : { notes: 'seuil de 500 dégâts spirit non atteint' }) },
     upgrade_ultimate_burst: { est: true, note: 'Ton ultime inflige des dégâts spirit en plus et étourdit (une fois par lancer).', mods: (s, c, i, f) => { if (f && f.ultCasts) s.ccHard = (s.ccHard || 0) + f.ultCasts * P(i, 'StunDuration'); }, extra: (s, c, f, i) => ({ spirit: (f.ultCasts || 0) * scaled(i, 'Damage', f.spiritPower) * f.spiritMult }) },
     upgrade_ethereal_bullets: { est: true, note: 'Sort imprégné : charge de dégâts spirit et balles bonus jusqu\'au rechargement (approximation).', extra: (s, c, f, i) => { const casts = f.totalCasts > 0 ? 1 + Math.floor(c.T / P(i, 'AbilityChargeUpTime')) : 0; const bullets = Math.min(f.hitsPerSec * c.T, casts * f.clip); return { spirit: (casts * scaled(i, 'Damage', f.spiritPower) + bullets * scaled(i, 'BulletsBonusMagicDamage', f.spiritPower) / 100 * f.baseBullet) * f.spiritMult }; } },
@@ -215,7 +221,7 @@
     upgrade_kinetic_sash: { util: true, note: 'Après un dash-saut : cadence et munitions (non compté).', mods: () => {} },
     upgrade_active_reload: { est: true, note: 'Rechargement parfait : cadence et vol de vie (suppose 50 % de réussite).', mods: (s, c, i, f) => { if (!f || f.magTime >= c.T) return; const u = 0.5 * Math.min(1, P(i, 'AbilityDuration') / c.T) * fightFrac(c.T, f.magTime); s.fireRatePct += u * P(i, 'BonusFireRate') / 100; s.bulletLs += u * P(i, 'BulletLifestealPercent') / 100; } },
     upgrade_magic_slow: { est: true, note: 'Les dégâts spirit ralentissent la cible.', mods: (s, c, i, f) => { if (f && f.totalCasts) (s.ccSlows ||= []).push({ pct: P(i, 'MovementSpeedSlow') / 100, time: Math.min(c.T, f.totalCasts * P(i, 'AbilityDuration')) }); } },
-    upgrade_bullet_armor_reduction_aura: { note: 'Aura : armure balles des ennemis proches réduite (doublée en 1 contre 1).', mods: (s, c, i) => { if (c.distM <= P(i, 'Radius')) s.bulletShredList.push(Math.abs(P(i, 'BulletArmorReduction')) * (P(i, 'SingleTargetPlayerMultiplier') || 1) / 100); } },
+    upgrade_bullet_armor_reduction_aura: { note: 'Aura : armure balles des ennemis proches réduite (doublée en 1 contre 1).', mods: (s, c, i) => { s.bulletShredList.push(near(c, P(i, 'Radius')) * Math.abs(P(i, 'BulletArmorReduction')) * (P(i, 'SingleTargetPlayerMultiplier') || 1) / 100); } },
     upgrade_dps_aura: { note: 'Aura de résistance aux balles (l\'actif n\'est pas compté).', mods: (s, c, i) => { s.bulletResList.push(P(i, 'BulletResist') / 100); } },
     upgrade_counterspell: { note: 'Parade de sort (mêlée/parade non modélisées).', melee: true, mods: () => {} },
     // --- passifs sans texte d'infobulle (repérés par leurs propriétés)
@@ -224,7 +230,7 @@
     upgrade_burst_fire: { note: 'Toucher un héros donne de la cadence pendant 4,5 s (recharge 9 s).', mods: (s, c, i) => { const n = 1 + Math.floor(c.T / P(i, 'AbilityCooldown')); s.fireRatePct += Math.min(c.T, n * P(i, 'AbilityDuration')) / c.T * P(i, 'ActivatedFireRate') / 100; } },
     upgrade_critshot: { est: true, note: 'Chance par balle de doubler les dégâts d\'arme de la balle (25 %).', extra: (s, c, f, i) => ({ bullet: f.hitsTotal * P(i, 'ProcChance') / 100 * P(i, 'CritDamagePercent') / 100 * f.bulletHitDamage * f.bulletMult }) },
     upgrade_ricochet: { est: true, note: 'Les balles rebondissent sur les ennemis proches : compté seulement en teamfight (1 ennemi proche en moyenne).', extra: (s, c, f, i) => ({ bullet: (c.T >= 12 ? 1 : 0) * f.weaponDmg * P(i, 'RicochetDamagePercent') / 100, notes: c.T >= 12 ? 'dégâts sur un autre ennemi' : 'pas d\'autre ennemi proche' }) },
-    upgrade_weapon_backstabber: { est: true, note: 'Stalker : au corps à corps (8 m), blessure : dégâts spirit sur la durée et armure balles réduite.', mods: (s, c, i) => { if (c.distM <= P(i, 'ProcRadius')) s.bulletShredList.push(Math.min(1, P(i, 'AbilityDuration') / P(i, 'AbilityCooldown')) * Math.abs(P(i, 'BulletResistReduction')) / 100); }, extra: (s, c, f, i) => (c.distM <= P(i, 'ProcRadius') ? { spirit: Math.min(c.T, (1 + Math.floor(c.T / P(i, 'AbilityCooldown'))) * P(i, 'AbilityDuration')) * scaled(i, 'DPS', f.spiritPower) * f.spiritMult } : { notes: 'cible trop loin' }) },
+    upgrade_weapon_backstabber: { est: true, note: 'Stalker : au corps à corps (8 m), blessure : dégâts spirit sur la durée et armure balles réduite.', mods: (s, c, i) => { s.bulletShredList.push(near(c, P(i, 'ProcRadius')) * Math.min(1, P(i, 'AbilityDuration') / P(i, 'AbilityCooldown')) * Math.abs(P(i, 'BulletResistReduction')) / 100); }, extra: (s, c, f, i) => (near(c, P(i, 'ProcRadius')) > 0 ? { spirit: near(c, P(i, 'ProcRadius')) * Math.min(c.T, (1 + Math.floor(c.T / P(i, 'AbilityCooldown'))) * P(i, 'AbilityDuration')) * scaled(i, 'DPS', f.spiritPower) * f.spiritMult } : { notes: 'cible trop loin' }) },
     upgrade_berserker: { est: true, note: 'Dégâts d\'arme qui montent avec les dégâts reçus (suppose un adversaire aussi fort que toi).', mods: (s, c, i, f) => { if (!f) return; const taken = f.totalDps * c.T; s.weaponPct += Math.min(P(i, 'MaxStacks'), taken / P(i, 'DamageToStack')) / 2 * P(i, 'WeaponPowerPerStack') / 100; } },
     upgrade_rechargingbullets: { est: true, note: 'Après 200 dégâts d\'arme, recharge un sort à charges (recharge 25 s).', extra: (s, c, f, i) => { const ch = (f.charged || []); if (!ch.length || f.weaponDmg < P(i, 'DamageThreshold')) return { notes: ch.length ? 'seuil non atteint' : 'aucun sort à charges' }; const n = 1 + Math.floor(c.T / P(i, 'AbilityCooldown')); return { spirit: n * Math.max(...ch) * f.spiritMult * c.abilityHit }; } },
     upgrade_healbuff: { est: true, note: 'Te soigner donne de la cadence pendant 7 s (hors régénération et vol de vie).', mods: (s, c, i, f) => { if (f && f.healProcs > 0) s.fireRatePct += Math.min(1, P(i, 'BuffDuration') / c.T) * 0.6 * P(i, 'BonusFireRate') / 100; } },
@@ -242,6 +248,10 @@
     upgrade_spirit_snatch: { melee: true, note: 'Effet de mêlée.' },
     upgrade_crushing_fists: { melee: true, note: 'Effet de mêlée.' },
   };
+
+  // Part du combat où la cible est à moins de m mètres (ou à plus de m mètres).
+  function near(c, m) { return c.dists.reduce((a, [d, w]) => a + (d <= m ? w : 0), 0); }
+  function far(c, m) { return c.dists.reduce((a, [d, w]) => a + (d >= m ? w : 0), 0); }
 
   function scaled(item, key, sp) {
     const p = item.props[key];
@@ -429,8 +439,9 @@
   // ---------------------------------------------------------------- calcul complet d'un build
   function resolveCtx(ctx) {
     const c = { ...DEFAULT_CTX, ...(ctx || {}) };
-    c.T = c.fightTime || (PRESETS[c.preset] || PRESETS.echange).T;
-    c.distM = c.distanceM || (DISTANCES[c.distance] || DISTANCES.moyenne).m;
+    c.T = c.fightTime || (PRESETS[c.preset] || AUTO_FIGHT).T;
+    if (c.distance === 'auto') { c.distM = null; c.dists = null; }
+    else { c.distM = c.distanceM || (DISTANCES[c.distance] || DISTANCES.moyenne).m; c.dists = [[c.distM, 1]]; }
     return c;
   }
 
@@ -438,6 +449,7 @@
     const hero = idx.heroById.get(state.heroId);
     if (!hero) throw new Error('Héros inconnu');
     const c = resolveCtx(ctxIn);
+    if (!c.dists) { c.dists = autoDists(hero); c.distM = Math.round(c.dists.reduce((a, [d, w]) => a + d * w, 0)); c.distAuto = true; }
     const items = (state.items || []).map((cls) => idx.itemByCls.get(cls)).filter(Boolean);
     const spent = items.reduce((a, i) => a + i.cost, 0);
     const netWorth = state.netWorth || spent + Math.max(0, state.souls || 0);
@@ -506,8 +518,8 @@
     const core = weaponCore(w, s.fireRatePct, s.clipPct, s.clipFlat, s.reloadPct);
     const baseBullet = w.bullet_damage + (pl.MODIFIER_VALUE_BASE_BULLET_DAMAGE_FROM_LEVEL || 0) * std;
     const weaponMult = 1 + s.weaponPct + invest.weapon.bonus / 100;
-    const fall = falloffAt(w, c.distM);
-    const crit = critAt(w, c.distM);
+    const fall = c.dists.reduce((a, [d, wt]) => a + wt * falloffAt(w, d), 0);
+    const crit = c.dists.reduce((a, [d, wt]) => a + wt * critAt(w, d), 0);
     const hsMult = 1 + c.headshot * (crit - 1);
     const bulletShred = stackMul(s.bulletShredList);
     const spiritShred = stackMul(s.spiritShredList);
@@ -924,10 +936,54 @@
     return (w.heroes[heroId] || []).map((r) => ({ ...r, item: G.items.find((i) => i.id === r.id) })).filter((r) => r.item).map((r) => ({ ...r, window: w }));
   }
 
+
+  // ---------------------------------------------------------------- code de build pour le jeu
+  // Format du presse-papiers de l'éditeur de builds de Deadlock : Base64( trame zstd( protobuf ) ).
+  // La trame zstd peut contenir un bloc non compressé (accepté par le jeu selon les outils de la communauté).
+  // Champs : 1 hero_build_id (≠ 0 obligatoire), 2 héros, 5 nom, 6 description, 7 langue, 8 version,
+  // 10 détails { 1 catégories { 1 items { 1 id }, 2 nom, 3 description, 4 largeur (float), 5 hauteur } }.
+  function pbWriter() {
+    const out = [];
+    const varint = (v) => { let n = BigInt(v); if (n < 0n) n += 1n << 64n; do { let b = Number(n & 0x7fn); n >>= 7n; if (n) b |= 0x80; out.push(b); } while (n); };
+    const w = {
+      V(f, v) { varint((f << 3) | 0); varint(v); return w; },
+      B(f, bytes) { varint((f << 3) | 2); varint(bytes.length); for (const b of bytes) out.push(b); return w; },
+      S(f, str) { return w.B(f, Array.from(new TextEncoder().encode(str || ''))); },
+      F(f, x) { varint((f << 3) | 5); const dv = new DataView(new ArrayBuffer(4)); dv.setFloat32(0, x, true); for (let k = 0; k < 4; k++) out.push(dv.getUint8(k)); return w; },
+      bytes() { return out.slice(); },
+    };
+    return w;
+  }
+  function zstdRaw(p) {
+    const n = p.length;
+    const head = n <= 255 ? [0x20, n] : n <= 65791 ? [0x60, (n - 256) & 255, (n - 256) >> 8] : [0xA0, n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
+    const bh = (n << 3) | 1; // dernier bloc, type « raw »
+    return [0x28, 0xB5, 0x2F, 0xFD, ...head, bh & 255, (bh >> 8) & 255, (bh >> 16) & 255, ...p];
+  }
+  function toBase64(bytes) {
+    let bin = '';
+    for (const b of bytes) bin += String.fromCharCode(b);
+    return typeof btoa === 'function' ? btoa(bin) : Buffer.from(bin, 'binary').toString('base64');
+  }
+  function buildCode(b) {
+    const details = pbWriter();
+    for (const cat of b.categories) {
+      const cw = pbWriter();
+      for (const id of cat.items) cw.B(1, pbWriter().V(1, id).bytes());
+      const n = cat.items.length;
+      cw.S(2, cat.name).S(3, cat.desc || '').F(4, 12 + 81.75 * Math.min(Math.max(n, 1), 13));
+      if (n > 13) cw.F(5, 178.5 + 112.125 * (Math.ceil(n / 13) - 1));
+      details.B(1, cw.bytes());
+    }
+    const out = pbWriter().V(1, b.buildId || 1).V(2, b.heroId).S(5, b.name).S(6, b.desc || '').V(7, 0).V(8, 0).B(10, details.bytes());
+    return toBase64(zstdRaw(out.bytes()));
+  }
+
   const api = {
+    buildCode,
     heroProfiles, popularFor, playerSlotShare, buildPath, compareStyles, STYLES,
     init, compute, stageFor, rank, sellOptions, coverage, itemStatus, priceFor, weaponCore, investBonus, heroLevel, targetFor,
-    PRESETS, DISTANCES, TARGETS, DEFAULT_CTX, PROCS, UNITS_PER_M, RELOAD_EXTRA,
+    PRESETS, DISTANCES, TARGETS, AUTO_FIGHT, autoDists, DEFAULT_CTX, PROCS, UNITS_PER_M, RELOAD_EXTRA,
     get data() { return G; }, idx,
   };
   return api;
