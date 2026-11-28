@@ -164,9 +164,9 @@
     upgrade_toxic_bullets: { est: true, note: 'Les balles accumulent un poison : dégâts sur la durée selon les PV max de la cible.', extra: (s, c, f, i) => { const t = buildUpTime(i, f); if (!isFinite(t) || t >= c.T) return {}; const ticks = Math.floor(Math.min(P(i, 'DotDuration'), c.T - t) / P(i, 'TickRate')); const pct = scaled(i, 'DotHealthPercent', f.spiritPower) / 100; return { spirit: ticks * pct * f.targetHp * f.spiritMult, notes: `poison déclenché après ${t.toFixed(1)} s` }; } },
     upgrade_inhibitor: { est: true, note: 'Les balles accumulent un affaiblissement : la cible inflige moins de dégâts.', mods: (s, c, i, f) => { if (!f) return; const t = buildUpTime(i, f); if (isFinite(t) && t < c.T) s.enemyDmgReduction = stackMul([s.enemyDmgReduction, fightFrac(c.T, t) * Math.abs(P(i, 'OutgoingDamagePenaltyPercent')) / 100]); } },
     upgrade_tech_overflow: { est: true, note: 'En tirant sur un héros : cadence, spirit et vol de vie spirit après accumulation.', mods: (s, c, i, f) => { if (!f) return; const t = buildUpTime(i, f); if (!isFinite(t) || t >= c.T) return; const u = Math.min(fightFrac(c.T, t), P(i, 'AbilityDuration') / c.T); s.fireRatePct += u * P(i, 'BonusFireRate') / 100; s.spirit += u * P(i, 'BonusSpirit'); s.spiritLs += u * P(i, 'BonusSpiritLifesteal') / 100; } },
-    upgrade_slowing_bullets: { util: true, note: 'Ralentissement (non chiffré en dégâts).', mods: () => {} },
-    upgrade_weighted_shots: { util: true, note: 'Ralentissement (non chiffré en dégâts).', mods: () => {} },
-    upgrade_proc_silence: { est: true, note: 'Silencer : les balles réduisent les dégâts spirit de la cible.', mods: (s, c, i, f) => { if (!f) return; const t = buildUpTime(i, f); if (isFinite(t) && t < c.T) s.enemySpiritDmgReduction = fightFrac(c.T, t) * Math.abs(P(i, 'TechDamageReduction')) / 100; } },
+    upgrade_slowing_bullets: { est: true, note: 'Les balles accumulent un ralentissement (cible plus facile à toucher).', mods: (s, c, i, f) => { if (!f) return; const t = buildUpTime(i, f); if (isFinite(t) && t < c.T) (s.ccSlows ||= []).push({ pct: P(i, 'SlowPercent') / 100, time: Math.min(c.T - t, P(i, 'SlowDuration') * Math.ceil((c.T - t) / Math.max(t, P(i, 'SlowDuration')))) }); } },
+    upgrade_weighted_shots: { est: true, note: 'Les balles accumulent un ralentissement (cible plus facile à toucher).', mods: (s, c, i, f) => { if (!f) return; const t = buildUpTime(i, f); if (isFinite(t) && t < c.T) (s.ccSlows ||= []).push({ pct: P(i, 'SlowPercent') / 100, time: Math.min(c.T - t, P(i, 'SlowDuration') * Math.ceil((c.T - t) / Math.max(t, P(i, 'SlowDuration')))) }); } },
+    upgrade_proc_silence: { est: true, note: 'Silencer : les balles réduisent les dégâts spirit de la cible, puis la réduisent au silence.', mods: (s, c, i, f) => { if (!f) return; const t = buildUpTime(i, f); if (isFinite(t) && t < c.T) { s.enemySpiritDmgReduction = fightFrac(c.T, t) * Math.abs(P(i, 'TechDamageReduction')) / 100; s.ccSilence = (s.ccSilence || 0) + Math.min(c.T - t, P(i, 'SilenceDuration')); } } },
     // --- chance par balle
     upgrade_chain_lightning: { est: true, note: 'Chance par balle d\'électrocuter la cible (dégâts spirit).', extra: (s, c, f, i) => ({ spirit: chanceProcs(c.T, f, P(i, 'ProcChance'), P(i, 'ProcCooldown')) * scaled(i, 'DamagePerChain', f.spiritPower) * f.spiritMult }) },
     upgrade_capacitor: { est: true, note: 'Chance par balle d\'électrocuter la cible (l\'actif n\'est pas compté).', extra: (s, c, f, i) => ({ spirit: chanceProcs(c.T, f, P(i, 'ProcChance'), P(i, 'ProcCooldown')) * scaled(i, 'DamagePerChain', f.spiritPower) * f.spiritMult }) },
@@ -186,7 +186,7 @@
     upgrade_magic_shock: { est: true, note: 'Mystic Shock : sort de plus de 165 dégâts → dégâts en plus + % PV actuels, ignore la résistance.', extra: (s, c, f, i) => burstProc(c, f, i, P(i, 'MinimumDamage'), () => (scaled(i, 'Damage', f.spiritPower) + P(i, 'CurrentHealthDamage') / 100 * f.targetHp * 0.75) * f.spiritAmpMult) },
     upgrade_tech_damage_pulse: { est: true, note: 'Impulsion de dégâts spirit toutes les 1,4 s si un ennemi est à moins de 9 m.', extra: (s, c, f, i) => (c.distM <= P(i, 'DamagePulseRadius') ? { spirit: Math.floor(c.T / P(i, 'AbilityCooldown')) * scaled(i, 'DamagePulseAmount', f.spiritPower) * f.spiritMult } : { notes: 'cible trop loin' }) },
     upgrade_spirit_burn: { est: true, note: 'Plus de 500 dégâts spirit en 5 s → explosion et brûlure.', extra: (s, c, f, i) => (f.spiritRaw >= P(i, 'DamageThreshold') ? { spirit: (P(i, 'ExplosionDamage') + scaled(i, 'DPS', f.spiritPower) * Math.min(P(i, 'DebuffDuration'), c.T / 2)) * f.spiritMult } : { notes: 'seuil de 500 dégâts spirit non atteint' }) },
-    upgrade_ultimate_burst: { est: true, note: 'Ton ultime inflige des dégâts spirit en plus (une fois par lancer).', extra: (s, c, f, i) => ({ spirit: (f.ultCasts || 0) * scaled(i, 'Damage', f.spiritPower) * f.spiritMult }) },
+    upgrade_ultimate_burst: { est: true, note: 'Ton ultime inflige des dégâts spirit en plus et étourdit (une fois par lancer).', mods: (s, c, i, f) => { if (f && f.ultCasts) s.ccHard = (s.ccHard || 0) + f.ultCasts * P(i, 'StunDuration'); }, extra: (s, c, f, i) => ({ spirit: (f.ultCasts || 0) * scaled(i, 'Damage', f.spiritPower) * f.spiritMult }) },
     upgrade_ethereal_bullets: { est: true, note: 'Sort imprégné : charge de dégâts spirit et balles bonus jusqu\'au rechargement (approximation).', extra: (s, c, f, i) => { const casts = f.totalCasts > 0 ? 1 + Math.floor(c.T / P(i, 'AbilityChargeUpTime')) : 0; const bullets = Math.min(f.hitsPerSec * c.T, casts * f.clip); return { spirit: (casts * scaled(i, 'Damage', f.spiritPower) + bullets * scaled(i, 'BulletsBonusMagicDamage', f.spiritPower) / 100 * f.baseBullet) * f.spiritMult }; } },
     upgrade_quick_silver: { est: true, note: 'Sort imprégné : charge de dégâts spirit (approximation).', extra: (s, c, f, i) => { const casts = f.totalCasts > 0 ? 1 + Math.floor(c.T / P(i, 'AbilityChargeUpTime')) : 0; return { spirit: casts * scaled(i, 'Damage', f.spiritPower) * f.spiritMult }; } },
     upgrade_enchanted_holsters: { est: true, note: 'Chaque sort lancé : cadence et rechargement améliorés (cumulable).', mods: (s, c, i, f) => { if (!f) return; const st = Math.min(P(i, 'MaxStacks'), f.totalCasts / 2); s.fireRatePct += st * P(i, 'BonusFireRate') / 100; s.reloadPct += st * Math.abs(P(i, 'ReloadSpeedMultipler')) / 100; } },
@@ -214,7 +214,7 @@
     upgrade_arcane_surge: { util: true, note: 'Après un dash-saut : spirit en plus sur le sort suivant (non compté).', mods: () => {} },
     upgrade_kinetic_sash: { util: true, note: 'Après un dash-saut : cadence et munitions (non compté).', mods: () => {} },
     upgrade_active_reload: { est: true, note: 'Rechargement parfait : cadence et vol de vie (suppose 50 % de réussite).', mods: (s, c, i, f) => { if (!f || f.magTime >= c.T) return; const u = 0.5 * Math.min(1, P(i, 'AbilityDuration') / c.T) * fightFrac(c.T, f.magTime); s.fireRatePct += u * P(i, 'BonusFireRate') / 100; s.bulletLs += u * P(i, 'BulletLifestealPercent') / 100; } },
-    upgrade_magic_slow: { util: true, note: 'Ralentissement (non chiffré).', mods: () => {} },
+    upgrade_magic_slow: { est: true, note: 'Les dégâts spirit ralentissent la cible.', mods: (s, c, i, f) => { if (f && f.totalCasts) (s.ccSlows ||= []).push({ pct: P(i, 'MovementSpeedSlow') / 100, time: Math.min(c.T, f.totalCasts * P(i, 'AbilityDuration')) }); } },
     upgrade_bullet_armor_reduction_aura: { note: 'Aura : armure balles des ennemis proches réduite (doublée en 1 contre 1).', mods: (s, c, i) => { if (c.distM <= P(i, 'Radius')) s.bulletShredList.push(Math.abs(P(i, 'BulletArmorReduction')) * (P(i, 'SingleTargetPlayerMultiplier') || 1) / 100); } },
     upgrade_dps_aura: { note: 'Aura de résistance aux balles (l\'actif n\'est pas compté).', mods: (s, c, i) => { s.bulletResList.push(P(i, 'BulletResist') / 100); } },
     upgrade_counterspell: { note: 'Parade de sort (mêlée/parade non modélisées).', melee: true, mods: () => {} },
@@ -367,6 +367,27 @@
       if (perSec) acc[kind].dot = Math.max(acc[kind].dot, val * (dur > 0 ? dur : 1));
       else acc[kind].instant = Math.max(acc[kind].instant, val);
     }
+    // contrôles (par lancer) : étourdir/immobiliser = « dur », sommeil (se réveille aux dégâts), ralentissement
+    const durMult = 1 + s.durationPct + (imbue && imbue.duration ? imbue.duration : 0);
+    let hard = 0, sleep = 0, slowPct = 0, slowTime = 0;
+    let healFlat = 0, healRegen = 0, healFromDmg = 0;
+    for (const [k, p] of Object.entries(props)) {
+      if (!(p.v > 0)) continue;
+      if (/Self/i.test(k)) continue;
+      if (/^(Stun|Immobilize|Tether|PullDown|Pull|Freeze|Lift|EnemyLift|InitialFreeze)(Duration|Time)$/.test(k)) hard = Math.max(hard, p.v * durMult);
+      else if (k === 'SleepDuration') sleep = Math.max(sleep, p.v * durMult);
+      else if (/Slow(Percent|Pct)|SlowAmount/i.test(k) && !/FireRate|Dash|Resist|Channel|Spin|PerStack|Damage/i.test(k)) slowPct = Math.max(slowPct, Math.abs(p.v) / 100);
+      if (p.c === 'healing' && !/NonHero|Turret/i.test(k)) {
+        const hv = p.v + ((!p.st || p.st === 'ETechPower') ? (p.ss || 0) * sp : 0);
+        if (p.pct || /Mult|Factor/.test(k)) { if (/HealingFactor|LifeDrainHealthMult|AbilityLifesteal|HealPctVsHeroes|DamageHealMult$/.test(k)) healFromDmg = Math.max(healFromDmg, p.pct ? hv / 100 : hv); }
+        else if (/Regen|PerSecond|Restored/i.test(k + (p.l || ''))) healRegen = Math.max(healRegen, hv);
+        else if (/Heal/i.test(k)) healFlat = Math.max(healFlat, hv);
+      }
+    }
+    if (slowPct > 0) {
+      const sd = Object.entries(props).find(([k, p]) => /Slow(Duration|Time)$|SlowDuration/.test(k) && !/Self|Linger|Spin/.test(k) && p.v > 0);
+      slowTime = (sd ? sd[1].v : props.DebuffDuration && props.DebuffDuration.v > 0 ? props.DebuffDuration.v : dur > 0 ? Math.min(dur, 4) : 1.5) * durMult;
+    }
     const perCastSpirit = acc.spirit.instant + acc.spirit.dot;
     const perCastBullet = acc.bullet.instant + acc.bullet.dot;
     const perCast = perCastSpirit + perCastBullet;
@@ -374,8 +395,10 @@
     const cdr = stackMul([...s.cdrList, ...(isUlt ? s.ultCdrList : []), ...(imbue && imbue.cdr ? [imbue.cdr] : [])]);
     const cdEff = cd * (1 - cdr);
     const totalCharges = charges + (isCharged ? s.bonusCharges : 0);
-    const casts = perCast > 0 || barrier > 0 ? (cdEff > 0 ? totalCharges + Math.floor(ctx.T / cdEff) : 1) : 0;
-    return { cls: ab.cls, name: ab.name, img: ab.img, isUlt, isCharged, tier, spirit: sp, lines, perCast, perCastSpirit, perCastBullet, barrier, barrierTotal: barrier * Math.min(casts, 1 + Math.floor(ctx.T / 8)), cd, cdEff, cdr, charges: totalCharges, casts: perCast > 0 || barrier > 0 ? casts : 0, raw: perCast * casts, rawSpirit: perCastSpirit * casts, rawBullet: perCastBullet * casts, duration: dur, durationBase: durBase };
+    const useful = perCast > 0 || barrier > 0 || hard > 0 || sleep > 0 || slowPct > 0 || healFlat > 0 || healRegen > 0;
+    const casts = useful ? (cdEff > 0 ? totalCharges + Math.floor(ctx.T / cdEff) : 1) : 0;
+    return { cls: ab.cls, name: ab.name, img: ab.img, isUlt, isCharged, tier, spirit: sp, lines, perCast, perCastSpirit, perCastBullet, barrier, barrierTotal: barrier * Math.min(casts, 1 + Math.floor(ctx.T / 8)), cd, cdEff, cdr, charges: totalCharges, casts, raw: perCast * casts,
+      cc: { hard, sleep, slowPct, slowTime }, heal: { flat: healFlat, regen: healRegen, fromDmg: healFromDmg }, rawSpirit: perCastSpirit * casts, rawBullet: perCastBullet * casts, duration: dur, durationBase: durBase };
   }
 
   // ---------------------------------------------------------------- cible
@@ -455,6 +478,30 @@
     // --- spirit
     s.spiritTotal = ((pl.MODIFIER_VALUE_TECH_POWER || 0) * std + s.spirit + invest.spirit.bonus) * (1 + s.spiritPct);
 
+    // --- sorts
+    const tiers = state.abilityTiers || [];
+    const imbueTarget = state.imbue ?? null;
+    const imbueEffects = {};
+    for (const it of items) {
+      const proc = PROCS[it.cls];
+      if (!proc || !proc.imbue) continue;
+      if (proc.imbue === 'cdr') imbueEffects.cdr = stackMul([imbueEffects.cdr || 0, P(it, 'CooldownReduction') / 100]);
+      if (proc.imbue === 'duration') imbueEffects.duration = (imbueEffects.duration || 0) + P(it, 'BonusAbilityDurationPercent') / 100;
+      if (proc.imbue === 'spirit') imbueEffects.spirit = (imbueEffects.spirit || 0) + P(it, 'ImbuedTechPower');
+    }
+    const abilities = hero.abilities.map((ab, k) => abilityDamage(ab, tiers[k] ?? 0, s, c, imbueTarget === k ? imbueEffects : null));
+    // --- contrôles (sorts + items) : la cible immobilisée ne riposte pas et se fait toucher plus facilement
+    const ccHard = Math.min(c.T * 0.6, abilities.reduce((a, x) => a + x.casts * x.cc.hard, 0) * c.abilityHit + (s.ccHard || 0));
+    const ccSleep = Math.min(c.T * 0.6, abilities.reduce((a, x) => a + x.casts * x.cc.sleep, 0) * c.abilityHit);
+    let slowW = 0, slowT = 0;
+    for (const x of abilities) if (x.cc.slowPct > 0) { const t = x.casts * x.cc.slowTime * c.abilityHit; slowT += t; slowW += t * x.cc.slowPct; }
+    for (const sl of s.ccSlows || []) { slowT += sl.time; slowW += sl.time * sl.pct; }
+    const slowFrac = Math.min(1, slowT / c.T), slowPctAvg = slowT > 0 ? slowW / slowT : 0;
+    const hardFrac = ccHard / c.T, sleepFrac = ccSleep / c.T;
+    const silenceFrac = Math.min(0.6, (s.ccSilence || 0) / c.T);
+    const accuracy = Math.min(0.95, c.accuracy + (1 - c.accuracy) * Math.min(1, hardFrac * 0.8 + slowFrac * slowPctAvg * 0.5));
+    const cc = { hard: ccHard, sleep: ccSleep, slowTime: slowT, slowPct: slowPctAvg, silence: s.ccSilence || 0, hardFrac, sleepFrac, slowFrac, silenceFrac, accuracy, accBonus: accuracy - c.accuracy };
+
     // --- arme
     const core = weaponCore(w, s.fireRatePct, s.clipPct, s.clipFlat, s.reloadPct);
     const baseBullet = w.bullet_damage + (pl.MODIFIER_VALUE_BASE_BULLET_DAMAGE_FROM_LEVEL || 0) * std;
@@ -477,27 +524,15 @@
     const period = core.magTime + core.reload;
     const reloadsInT = Math.floor(c.T / period) + ((c.T % period) > core.magTime ? 1 : 0);
     const shotsFired = fired / core.burst * core.burst; // un tir = une munition
-    const hits = shotsFired * core.pellets * c.accuracy;
+    const hits = shotsFired * core.pellets * accuracy;
     const weaponDmg = hits * perHit;
     const shotsPerSec = core.ammoPerSec;
     const hitsPerSec = hits / c.T;
-    const shotsHitPerSec = shotsFired * c.accuracy / c.T;
+    const shotsHitPerSec = shotsFired * accuracy / c.T;
     const headshotsPerSec = shotsHitPerSec * c.headshot;
     const burstDps = core.ammoPerSec * core.pellets * perHit; // à 100 % de précision
     const sustainedDps = core.clip * core.pellets * perHit / (core.magTime + core.reload);
 
-    // --- sorts
-    const tiers = state.abilityTiers || [];
-    const imbueTarget = state.imbue ?? null;
-    const imbueEffects = {};
-    for (const it of items) {
-      const proc = PROCS[it.cls];
-      if (!proc || !proc.imbue) continue;
-      if (proc.imbue === 'cdr') imbueEffects.cdr = stackMul([imbueEffects.cdr || 0, P(it, 'CooldownReduction') / 100]);
-      if (proc.imbue === 'duration') imbueEffects.duration = (imbueEffects.duration || 0) + P(it, 'BonusAbilityDurationPercent') / 100;
-      if (proc.imbue === 'spirit') imbueEffects.spirit = (imbueEffects.spirit || 0) + P(it, 'ImbuedTechPower');
-    }
-    const abilities = hero.abilities.map((ab, k) => abilityDamage(ab, tiers[k] ?? 0, s, c, imbueTarget === k ? imbueEffects : null));
     const spiritRaw = abilities.reduce((a, x) => a + x.rawSpirit, 0);
     const abilityBulletRaw = abilities.reduce((a, x) => a + x.rawBullet, 0);
     const abilitySpiritDmg = spiritRaw * spiritMult * c.abilityHit;
@@ -539,10 +574,16 @@
     // --- survie sur la durée du combat
     const bulletRes = stackMul(s.bulletResList);
     const spiritRes = stackMul(s.spiritResList);
+    let abilityHeal = 0;
+    for (const x of abilities) {
+      if (!x.casts) continue;
+      const share = x.raw > 0 ? (x.rawSpirit * spiritMult + x.rawBullet * bulletMult) * c.abilityHit : 0;
+      abilityHeal += x.casts * (x.heal.flat + x.heal.regen * Math.max(1, x.duration || 0)) + share * x.heal.fromDmg;
+    }
     const lifesteal = totalBullet * s.bulletLs + totalSpirit * s.spiritLs;
     const regen = (hero.start.base_health_regen || 0) + s.regen;
-    const healTotal = (heal + lifesteal) * (1 + s.healAmpPct) + regen * c.T;
-    const takenFactor = (c.incomingBullet * (1 - bulletRes) * (1 - (s.enemyFireRateSlow || 0)) + (1 - c.incomingBullet) * (1 - spiritRes) * (1 - (s.enemySpiritDmgReduction || 0))) * (1 - s.enemyDmgReduction);
+    const healTotal = (heal + lifesteal + abilityHeal) * (1 + s.healAmpPct) + regen * c.T;
+    const takenFactor = (c.incomingBullet * (1 - bulletRes) * (1 - (s.enemyFireRateSlow || 0)) + (1 - c.incomingBullet) * (1 - spiritRes) * (1 - (s.enemySpiritDmgReduction || 0)) * (1 - silenceFrac)) * (1 - s.enemyDmgReduction) * (1 - Math.min(0.7, hardFrac + sleepFrac * 0.5));
     const ehp = (maxHp + barrier + healTotal) / Math.max(0.05, takenFactor) + ehpBonus;
     const ttk = total > 0 ? target.hp / (total / c.T) : Infinity;
 
@@ -556,11 +597,11 @@
         bulletShred, spiritShred, spiritAmp: s.spiritAmpPct, moveSpeed: s.moveSpeed, sprint: s.sprint, stamina: s.stamina,
         statusRes: s.statusRes, meleeRes: s.meleeRes, allDmgPct: s.allDmgPct, enemyDmgReduction: s.enemyDmgReduction,
       },
-      invest,
+      invest, cc, abilityHeal,
       weapon: { dmg: weaponDmg, hits, perHit, core },
       abilities,
       procs,
-      totals: { weapon: weaponDmg, abilities: abilityDmg, procBullet, procSpirit, bullet: totalBullet, spirit: totalSpirit, total, dps: total / c.T, ehp, heal: healTotal, barrier, ttk },
+      totals: { ccTime: ccHard + ccSleep * 0.5, weapon: weaponDmg, abilities: abilityDmg, procBullet, procSpirit, bullet: totalBullet, spirit: totalSpirit, total, dps: total / c.T, ehp, heal: healTotal, barrier, ttk },
     };
   }
 
@@ -661,6 +702,13 @@
       const w = before.totals.ehp > 0 && before.totals.total > 0 ? Math.abs(dE) / before.totals.ehp * before.totals.total : Math.abs(dE);
       out.push({ weight: w, text: `Survie ${dE > 0 ? '+' : ''}${n0(dE)} PV effectifs${why.length ? ' : ' + why.join(', ') : ''}` });
     }
+    const ca = after.cc, cb = before.cc;
+    const dHard = (ca.hard + ca.sleep * 0.5) - (cb.hard + cb.sleep * 0.5);
+    if (Math.abs(dHard) > 0.05) out.push({ weight: Math.abs(dHard) / T * before.totals.total, text: `Contrôle ${dHard > 0 ? '+' : ''}${dHard.toFixed(1)} s (étourdi, immobilisé ou endormi) : la cible riposte moins et se fait toucher plus` });
+    if (ca.slowTime - cb.slowTime > 0.2) out.push({ weight: 0.2 * (ca.slowTime - cb.slowTime) / T * before.totals.total, text: `Ralentissement +${(ca.slowTime - cb.slowTime).toFixed(1)} s : la cible se fait toucher plus` });
+    if (ca.silence - cb.silence > 0.1) out.push({ weight: 0.3 * (ca.silence - cb.silence) / T * before.totals.total, text: `Silence ${(ca.silence).toFixed(1)} s : la cible ne lance plus de sorts` });
+    const dAH = after.abilityHeal - before.abilityHeal;
+    if (dAH > 1) out.push({ weight: dAH / Math.max(1, before.totals.ehp) * before.totals.total, text: `Soins des sorts +${n0(dAH)} en ${T} s` });
     for (const slot of ['weapon', 'vitality', 'spirit']) {
       if (after.invest[slot].bonus !== before.invest[slot].bonus) out.push({ weight: 0.1, text: `Débloque le bonus d'investissement ${SLOT_FR[slot]} (${after.invest[slot].bonus}${slot === 'spirit' ? ' spirit' : ' %'})` });
     }
@@ -784,7 +832,7 @@
     return Object.entries(STYLES).map(([key, st]) => {
       const path = buildPath(state, ctxIn, { style: key, steps: 30, budget, withFinal: true });
       const f = path.final;
-      return { key, label: st.label, path, souls: path.length ? path[path.length - 1].cumul : 0, total: f ? f.totals.total : 0, ehp: f ? f.totals.ehp : 0, ttk: f ? f.totals.ttk : Infinity, T: f ? f.ctx.T : 0 };
+      return { key, label: st.label, path, souls: path.length ? path[path.length - 1].cumul : 0, total: f ? f.totals.total : 0, ehp: f ? f.totals.ehp : 0, ttk: f ? f.totals.ttk : Infinity, T: f ? f.ctx.T : 0, cc: f ? f.totals.ccTime : 0, slow: f ? f.cc.slowTime : 0, heal: f ? f.totals.heal : 0 };
     });
   }
 

@@ -150,6 +150,8 @@
       <span class="pill">DPS : <b>${fmt(r.totals.dps)}</b></span>
       <span class="pill">Survie : <b>${fmt(r.totals.ehp)}</b> PV effectifs</span>
       <span class="pill">Tue la cible en <b>${fmt(r.totals.ttk, 1)}</b> s</span>
+      ${r.totals.ccTime > 0.05 ? `<span class="pill">Contrôle : <b>${fmt(r.totals.ccTime, 1)}</b> s</span>` : ''}
+      ${r.totals.heal > 0.5 ? `<span class="pill">Soins : <b>${fmt(r.totals.heal)}</b></span>` : ''}
     </div>`;
   }
 
@@ -206,7 +208,7 @@
     const pl = E.playerSlotShare(S.heroId);
     const spiritSouls = steps.filter((x) => x.slot === 'spirit').reduce((a, x) => a + x.price, 0) / Math.max(1, steps.reduce((a, x) => a + x.price, 0));
     const warn = pl && pl.spirit > 0.55 && spiritSouls < 0.3
-      ? `<p class="banner" style="margin:6px 0">⚠ Les joueurs mettent ${fmt(pl.spirit * 100)} % de leurs âmes en spirit sur ce héros, l'outil beaucoup moins. Les sorts sont calculés de façon générique (dégâts directs seulement : pas les soins, contrôles ni effets spéciaux), donc le spirit est sous-estimé ici. Regarde aussi l'onglet « Joueurs ».</p>`
+      ? `<p class="banner" style="margin:6px 0">⚠ Les joueurs mettent ${fmt(pl.spirit * 100)} % de leurs âmes en spirit sur ce héros, l'outil beaucoup moins. Les sorts sont calculés de façon générique (dégâts, soins et contrôles, mais pas les effets spéciaux), donc le spirit peut être sous-estimé ici. Regarde aussi l'onglet « Joueurs ».</p>`
       : '';
     return `<div class="path">
       <div class="section-title" style="margin-top:4px"><span class="t">Ordre d'achat conseillé</span><hr></div>
@@ -235,14 +237,14 @@
 
   function compareBlock() {
     const rows = E.compareStyles(S, S.ctx, 20000);
-    const best = { total: Math.max(...rows.map((x) => x.total)), ehp: Math.max(...rows.map((x) => x.ehp)) };
+    const best = { total: Math.max(...rows.map((x) => x.total)), ehp: Math.max(...rows.map((x) => x.ehp)), cc: Math.max(...rows.map((x) => x.cc)), heal: Math.max(...rows.map((x) => x.heal)) };
     return `<div class="card" style="margin-bottom:10px"><h3>Les styles comparés (environ 20 000 âmes d'achats chacun)</h3>
-      <div class="scroll"><table class="t"><thead><tr><th>Style</th><th class="n">Âmes</th><th class="n">Dégâts en ${rows[0].T} s</th><th class="n">PV effectifs</th><th class="n">Tue la cible en</th><th>Premiers achats</th></tr></thead><tbody>
+      <div class="scroll"><table class="t"><thead><tr><th>Style</th><th class="n">Âmes</th><th class="n">Dégâts en ${rows[0].T} s</th><th class="n">PV effectifs</th><th class="n">Contrôle</th><th class="n">Soins</th><th class="n">Tue la cible en</th><th>Premiers achats</th></tr></thead><tbody>
       ${rows.map((x) => `<tr><td><button class="btn small ghost" data-style="${x.key}" style="padding:2px 8px">${esc(x.label)}</button></td><td class="n">${fmt(x.souls)}</td>
-        <td class="n ${x.total >= best.total * 0.98 ? 'up' : ''}">${fmt(x.total)}</td><td class="n ${x.ehp >= best.ehp * 0.98 ? 'up' : ''}">${fmt(x.ehp)}</td><td class="n">${fmt(x.ttk, 1)} s</td>
+        <td class="n ${x.total >= best.total * 0.98 ? 'up' : ''}">${fmt(x.total)}</td><td class="n ${x.ehp >= best.ehp * 0.98 ? 'up' : ''}">${fmt(x.ehp)}</td><td class="n ${x.cc >= best.cc * 0.98 && x.cc > 0 ? 'up' : ''}">${fmt(x.cc, 1)} s${x.slow > 0.5 ? ` <small class="muted">+${fmt(x.slow, 1)} s ralenti</small>` : ''}</td><td class="n ${x.heal >= best.heal * 0.98 ? 'up' : ''}">${fmt(x.heal)}</td><td class="n">${fmt(x.ttk, 1)} s</td>
         <td><small>${esc(x.path.slice(0, 4).map((st) => st.name).join(' > '))}</small></td></tr>`).join('')}
       </tbody></table></div>
-      <p class="note">Même budget, mêmes réglages. Le spirit est sous-estimé (sorts : dégâts directs seulement, sans soins ni contrôles) : un écart faible en faveur de l'arme ne prouve pas que l'AP est mauvais.</p></div>`;
+      <p class="note">Contrôle = secondes où la cible est étourdie, immobilisée ou endormie (compte pour moitié). Soins = tout ce que tu récupères pendant le combat (sorts, items, vol de vie, régénération). Même budget, mêmes réglages. Les sorts sont calculés de façon générique (dégâts, soins, contrôles) : les effets spéciaux (zones, cumuls, invocations) restent approximatifs, un écart faible ne tranche pas.</p></div>`;
   }
 
   // Encadré « conseil » : quoi acheter et pourquoi, sans clic.
@@ -312,8 +314,12 @@
         .filter((o) => o.d > 0.005).sort((a2, b2) => b2.d / Math.max(1, b2.x.price) - a2.d / Math.max(1, a2.x.price)).slice(0, 4);
       return `<div class="card">
         <div class="mini">${a.img ? `<img src="${esc(a.img)}" alt="" style="background:var(--label);border-radius:50%;padding:3px">` : ''}<h3 style="margin:0">${esc(a.name)}${a.isUlt ? ' (ultime)' : ''}</h3></div>
-        ${a.lines.length ? a.lines.map((l) => `<div class="stat"><span>${esc(l.label)}${l.perSec ? ' /s' : ''}</span><b>${fmt(l.value, 1)} <small class="muted">(${fmt(l.base, 1)}${l.scale ? ` + ${l.scale} × ${fmt(a.spirit, 0)} spirit` : ''})</small></b></div>`).join('') : '<p class="note">Pas de dégâts directs détectés (sort utilitaire ou règles spéciales).</p>'}
+        ${a.lines.length ? a.lines.map((l) => `<div class="stat"><span>${esc(l.label)}${l.perSec ? ' /s' : ''}</span><b>${fmt(l.value, 1)} <small class="muted">(${fmt(l.base, 1)}${l.scale ? ` + ${l.scale} × ${fmt(a.spirit, 0)} spirit` : ''})</small></b></div>`).join('') : '<p class="note">Pas de dégâts directs détectés.</p>'}
         <div class="stat"><span>Dégâts par lancer</span><b>${fmt(a.perCast)}</b></div>
+        ${a.cc.hard ? `<div class="stat"><span>Étourdit / immobilise</span><b>${fmt(a.cc.hard, 2)} s</b></div>` : ''}
+        ${a.cc.sleep ? `<div class="stat"><span>Endort</span><b>${fmt(a.cc.sleep, 2)} s</b></div>` : ''}
+        ${a.cc.slowPct ? `<div class="stat"><span>Ralentit</span><b>−${fmt(a.cc.slowPct * 100)} % pendant ${fmt(a.cc.slowTime, 1)} s</b></div>` : ''}
+        ${a.heal.flat || a.heal.regen || a.heal.fromDmg ? `<div class="stat"><span>Soin</span><b>${[a.heal.flat ? fmt(a.heal.flat) + ' par lancer' : '', a.heal.regen ? fmt(a.heal.regen, 1) + ' PV/s' : '', a.heal.fromDmg ? fmt(a.heal.fromDmg * 100) + ' % des dégâts' : ''].filter(Boolean).join(', ')}</b></div>` : ''}
         <div class="stat"><span>Recharge</span><b>${a.cd ? `${fmt(a.cdEff, 1)} s${a.cdr ? ` (−${fmt(a.cdr * 100)} %)` : ''}` : '—'}</b></div>
         <div class="stat"><span>Lancers en ${r.ctx.T} s</span><b>${a.casts}${a.charges > 1 ? ` (${a.charges} charges)` : ''}</b></div>
         <div class="stat"><span>Total</span><b>${fmt(a.raw)}</b></div>
@@ -361,6 +367,16 @@
           ${row('Amplification spirit (moyenne)', pct(s.spiritAmp))}
           ${row('Armure balles de la cible réduite', `${fmt(s.bulletShred * 100, 1)} %`)}
           ${row('Résistance spirit de la cible réduite', `${fmt(s.spiritShred * 100, 1)} %`)}
+        </div>
+        <div class="card"><h3>Contrôles et soins sur ${r.ctx.T} s</h3>
+          ${row('Étourdi / immobilisé', `${fmt(r.cc.hard, 1)} s`)}
+          ${row('Endormi (se réveille aux dégâts)', `${fmt(r.cc.sleep, 1)} s`)}
+          ${row('Ralenti', `${fmt(r.cc.slowTime, 1)} s${r.cc.slowPct ? ` (−${fmt(r.cc.slowPct * 100)} % en moyenne)` : ''}`)}
+          ${row('Silence', `${fmt(r.cc.silence, 1)} s`)}
+          ${row('Précision grâce aux contrôles', `${fmt(r.ctx.accuracy * 100)} % → ${fmt(r.cc.accuracy * 100)} %`)}
+          ${row('Soins des sorts', fmt(r.abilityHeal))}
+          ${row('Soins au total (sorts, items, vol de vie, régénération)', fmt(r.totals.heal))}
+          <p class="note">Une cible contrôlée ne riposte pas (tes PV effectifs montent) et se fait toucher plus facilement (ta précision monte).</p>
         </div>
         <div class="card"><h3>Dégâts sur ${r.ctx.T} s</h3>
           ${row('Arme', fmt(r.totals.weapon))}
@@ -419,6 +435,8 @@
     ['Tesla Bullets', 'Dégâts d\'un éclair sur la cible, avec 0 et 50 spirit.'],
     ['Investissement vitalité', 'Acheter Extra Health (800) : noter les PV avant/après. Le modèle suppose +210 PV et +9 % de PV de base.'],
     ['Taux de déclenchement des accumulations', 'Toxic Bullets avec Haze : compter les balles qui touchent avant le poison. Le modèle suppose 100 ÷ 1,28 ≈ 78 balles.'],
+    ['Valeur des contrôles (hypothèse)', 'Pendant un étourdissement la cible ne fait aucun dégât ; un sommeil compte pour moitié (il se rompt aux dégâts). Un ralentissement de 40 % pendant tout le combat fait monter ta précision d\'environ 20 % des balles ratées.'],
+    ['Soins des sorts', 'Les soins de sorts sont comptés comme reçus par toi (même ceux qui soignent aussi les alliés).'],
     ['Puissance spirituelle par niveau', 'Noter la puissance spirituelle affichée sans item au niveau 10. Le modèle suppose +0,5 par niveau.'],
   ];
   function viewCheck() {
