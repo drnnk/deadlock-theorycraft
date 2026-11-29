@@ -791,12 +791,14 @@
     return r;
   }
   function laneWeight(c, nw) { const k = laneK(nw); return c.weight + (Math.min(0.85, c.weight + 0.3) - c.weight) * k; }
-  function laneScore(it, sc, c, nw, maxHp) {
+  // Le farm d'un héros à sorts passe moins par l'arme (et les joueurs AP prennent rarement Monster Rounds).
+  const FARM_BY_TYPE = { ad: 1, hybride: 0.6, ap: 0.3 };
+  function laneScore(it, sc, c, nw, maxHp, dmgType) {
     const k = laneK(nw);
     if (!k) return { value: sc.value, k: 0, farm: 0, sustain: 0 };
     const wL = laneWeight(c, nw);
     const f = farmOf(it);
-    const farm = k * (0.4 * f.weapon + 0.1 * f.resist);
+    const farm = k * (0.4 * f.weapon + 0.1 * f.resist) * (FARM_BY_TYPE[dmgType] ?? 1);
     const sustain = maxHp > 0 ? k * 0.5 * regenOf(it) * LANE_GAP / maxHp : 0;
     return { value: wL * sc.dDps + (1 - wL) * sc.dEhp + farm + sustain, k, farm, sustain };
   }
@@ -1015,7 +1017,7 @@
         // Tempo : un item moins cher arrive plus tôt, donc il rapporte plus longtemps. On pénalise le
         // temps d'attente par rapport à l'horizon de la partie (au moins 4000 âmes, ou ce que tu as déjà).
         const tempo = 1 / (1 + price / Math.max(4000, netWorth));
-        const ls = laneScore(it, sc, c, netWorth, before.stats.maxHp);
+        const ls = laneScore(it, sc, c, netWorth, before.stats.maxHp, dmgKey);
         const v = ls.value / (cost / 1000) * tempo * popFactor(popPath.get(it.cls), ls.k);
         if (ls.value > 0 && (!pick || v > pick.v)) pick = { it, price, replaces, sold, refund, after, base, sc, v, nextItems };
       }
@@ -1218,10 +1220,15 @@
     const wrFactor = (x) => { const r = wr0.get(idx.itemByCls.get(x.cls)?.id); return r && r.reliable ? 1 + clamp(r.delta * 4, -0.4, 0.4) : 1; };
     const lk = laneK(nw);
     const popNow = new Map(popularFor(state.heroId, minute0, 80).map((p) => [p.item.cls, p.share]));
+    // Type de dégâts du héros (d'après les joueurs) : un item de l'autre arbre (arme pour un héros à sorts,
+    // spirit pour un héros à l'arme) perd 20 %, sauf si les joueurs le prennent souvent à ce moment.
+    const dmgType0 = autoDamageType(state.heroId);
+    const offType = (x) => (dmgType0 === 'ap' && x.slot === 'weapon') || (dmgType0 === 'ad' && x.slot === 'spirit');
+    const styleFactor = (x) => (offType(x) && !((popNow.get(x.cls) || 0) >= 0.05) ? 0.8 : 1);
     const all = rk.list.filter((x) => x.fits && x.value > -0.5).map((x) => {
-      const ls = laneScore(idx.itemByCls.get(x.cls), x, c, nw, rk.before.stats.maxHp);
+      const ls = laneScore(idx.itemByCls.get(x.cls), x, c, nw, rk.before.stats.maxHp, dmgType0);
       const perK = x.price > 0 ? ls.value / (x.price / 1000) : ls.value * 10;
-      return { ...x, farm: ls.farm, ts: perK * tempo(x) * wrFactor(x) * popFactor(popNow.get(x.cls), lk) };
+      return { ...x, farm: ls.farm, ts: perK * tempo(x) * wrFactor(x) * popFactor(popNow.get(x.cls), lk) * styleFactor(x) };
     });
     // Tempo : on ne propose pas un item qui coûte plus que la moitié de ce que tu as déjà investi
     // (au début : seulement des items à 800, ou une amélioration à prix réduit).
@@ -1299,8 +1306,8 @@
         else if (nAct >= 2) cons.push(`Ce serait ton ${nAct + 1}e objet actif : c'est trop, tu ne les utiliseras pas tous (compté à 30 %).`);
         else pros.push('Objet actif : à déclencher toi-même (compté comme utilisé dès qu\'il est prêt, 90 % du temps).');
       }
-      if (it.slot === 'spirit' && dmgType === 'ad' && !(ps && ps.share >= 0.05)) cons.push('Ton héros profite peu du spirit (les joueurs le jouent surtout à l\'arme).');
-      if (it.slot === 'weapon' && dmgType === 'ap' && !(ps && ps.share >= 0.05)) cons.push('Ton héros se joue surtout aux sorts : l\'arme compte moins pour lui.');
+      if (it.slot === 'spirit' && dmgType === 'ad' && !(ps && ps.share >= 0.05)) cons.push('Ton héros profite peu du spirit (les joueurs le jouent surtout à l\'arme) : −20 % dans ma note.');
+      if (it.slot === 'weapon' && dmgType === 'ap' && !(ps && ps.share >= 0.05)) cons.push('Ton héros se joue surtout aux sorts : l\'arme compte moins pour lui (−20 % dans ma note).');
       if (pop.length && !ps) cons.push('Rarement acheté par les joueurs à ce moment.');
 
       if (it.slot === 'spirit') {
