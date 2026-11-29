@@ -14,7 +14,7 @@ const MIN_MATCHES = 150; // en dessous, le taux de victoire n'est pas fiable
 async function get(path) {
   for (let i = 0; i < 3; i++) {
     try {
-      const r = await fetch(API + path, { headers: { 'user-agent': 'deadlock-theorycraft-updater' } });
+      const r = await fetch(API + path, { headers: { 'user-agent': 'deadlock-theorycraft-updater' }, signal: AbortSignal.timeout(120000) });
       if (r.ok) return await r.json();
       throw new Error('HTTP ' + r.status);
     } catch (e) {
@@ -63,7 +63,7 @@ SELECT hero_id AS h, item AS i,
 FROM ex GROUP BY ALL`;
 
 async function sql(query) {
-  const r = await fetch(API + '/v1/sql?query=' + encodeURIComponent(query), { headers: { 'user-agent': 'deadlock-theorycraft-updater' } });
+  const r = await fetch(API + '/v1/sql?query=' + encodeURIComponent(query), { headers: { 'user-agent': 'deadlock-theorycraft-updater' }, signal: AbortSignal.timeout(90000) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
@@ -77,7 +77,7 @@ async function adjustedStats(windows) {
     chunks++;
     let rows = null;
     for (let k = 0; k < 2 && !rows; k++) rows = await sql(SQL(t, Math.min(now, t + 6 * 3600), ids)).catch(() => null);
-    if (!rows) continue;
+    if (!rows) { console.log(`  tranche ${chunks} : échec`); continue; }
     ok++;
     for (const r of rows) {
       const key = `${r.w}|${r.h}|${r.i}`;
@@ -108,6 +108,7 @@ const game = JSON.parse(readFileSync(GAME, 'utf8'));
 const itemIds = new Set(game.items.map((i) => i.id));
 const from = Math.floor(Date.now() / 1000) - 7 * 86400;
 const windows = [];
+console.log('Achats par tranche de minute…');
 try {
   for (const [a, b] of WINDOWS) {
     const rows = await get(`/v1/analytics/item-stats?bucket=hero&min_unix_timestamp=${from}&min_bought_at_s=${a}&max_bought_at_s=${b}`);
@@ -133,6 +134,7 @@ try {
     }
     windows.push({ from: a, to: b, heroes });
   }
+  console.log('Victoires corrigées (28 tranches de 6 h)…');
   const adjusted = await adjustedStats(windows).catch((e) => { console.error('Victoires corrigées non calculées : ' + (e?.message || e)); return false; });
   writeFileSync(OUT, JSON.stringify({ fetched_at: new Date().toISOString(), days: 7, format: 2, adjusted, windows }));
   console.log(`Statistiques joueurs mises à jour (${windows.length} tranches).`);
