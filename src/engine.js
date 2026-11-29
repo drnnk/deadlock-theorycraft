@@ -1324,14 +1324,14 @@
       const what = itemSummary(it)
         .concat(proc && proc.note ? [`Effet : ${proc.note}`] : [])
         .concat(texts.map((t) => `${t.type === 'active' ? 'Actif (texte du jeu)' : 'Texte du jeu'} : ${t.text}`));
-      const wrInfo = wrr ? { delta: wrr.delta, wr: wrr.wr, n: wrr.n, reliable: wrr.reliable } : null;
+      const wrInfo = wrr ? { delta: wrr.delta, wr: wrr.wr, n: wrr.n, reliable: wrr.reliable, adjusted: wrr.adjusted, raw: wrr.raw } : null;
       return { ...x, pros, cons, vs, what, extras: offScore(it), players: ps || null, rankScore: x.ts / (ref ? ref.ts : 1), wrInfo };
     });
     const shown = new Set(options.map((o) => o.cls));
     const others = all.filter((x) => !shown.has(x.cls)).sort((a, b) => b.ts - a.ts).slice(0, opts.others || 12).map((x) => ({
       cls: x.cls, name: x.name, img: x.img, slot: x.slot, price: x.price, dDps: x.dDps, dEhp: x.dEhp,
       why: x.story[0] || 'effet non chiffré ici', status: x.status,
-      wrInfo: (() => { const r = wr0.get(idx.itemByCls.get(x.cls)?.id); return r ? { delta: r.delta, wr: r.wr, n: r.n, reliable: r.reliable } : null; })(),
+      wrInfo: (() => { const r = wr0.get(idx.itemByCls.get(x.cls)?.id); return r ? { delta: r.delta, wr: r.wr, n: r.n, reliable: r.reliable, adjusted: r.adjusted, raw: r.raw } : null; })(),
     }));
     const cloud = all.map((x) => ({ cls: x.cls, name: x.name, slot: x.slot, price: x.price, dDps: x.dDps, dEhp: x.dEhp, ts: x.ts, inCap: x.price <= cap, active: idx.itemByCls.get(x.cls)?.active }));
     return { step: owned.length + 1, netWorth: nw, minute, before: rk.before, options, others, free, cap, cloud, weight: c.weight, lane: lk > 0 ? { k: lk, weight: laneWeight(c, nw) } : null };
@@ -1411,7 +1411,8 @@
     const h = w.heroes[heroId];
     if (!h) return null;
     if (Array.isArray(h)) return { base: null, n: null, rows: h.map((r) => ({ id: r.id, n: null, share: r.share, wr: r.wr, sold: r.sold })) };
-    return { base: h.base, n: h.n, rows: h.items.map(([id, n, wr, sold]) => ({ id, n, share: n / Math.max(1, h.n), wr, sold })) };
+    const adj = h.adj ? new Map(h.adj.items.map(([id, n, a]) => [id, { n, a }])) : null;
+    return { base: h.base, n: h.n, adjBase: h.adj ? h.adj.base : null, rows: h.items.map(([id, n, wr, sold]) => ({ id, n, share: n / Math.max(1, h.n), wr, sold, adj: adj ? adj.get(id) || null : null })) };
   }
   function windowFor(minute) {
     const pop = G.popular;
@@ -1452,14 +1453,21 @@
       if (!hw) continue;
       baseW += hw.base * hw.n; baseN += hw.n;
       for (const r of hw.rows) {
-        const e = acc.get(r.id) || { id: r.id, n: 0, wins: 0, sold: 0, exp: 0 };
+        const e = acc.get(r.id) || { id: r.id, n: 0, wins: 0, sold: 0, exp: 0, an: 0, as: 0 };
         e.n += r.n; e.wins += r.wr * r.n; e.sold += r.sold * r.n; e.exp += hw.base * r.n; // attendu si l'item ne changeait rien
+        // Victoires corrigées selon l'avance en âmes au moment de l'achat, comparées à la moyenne du héros
+        if (r.adj && hw.adjBase !== null) { e.an += r.adj.n; e.as += (r.adj.a - hw.adjBase) * r.adj.n; }
         acc.set(r.id, e);
       }
     }
     const rows = [...acc.values()].map((e) => {
-      const wr = e.wins / e.n, exp = e.exp / e.n, se = Math.sqrt(Math.max(1e-6, wr * (1 - wr)) / e.n);
-      return { id: e.id, item: itemById(e.id), n: e.n, wr, delta: wr - exp, sold: e.sold / e.n, reliable: Math.abs(wr - exp) > 2 * se, se };
+      const wr = e.wins / e.n, exp = e.exp / e.n;
+      if (e.an >= 150) {
+        const d = e.as / e.an, se = Math.sqrt(0.25 / e.an);
+        return { id: e.id, item: itemById(e.id), n: e.n, wr, delta: d, raw: wr - exp, adjusted: true, sold: e.sold / e.n, reliable: Math.abs(d) > 2 * se, se };
+      }
+      const se = Math.sqrt(Math.max(1e-6, wr * (1 - wr)) / e.n);
+      return { id: e.id, item: itemById(e.id), n: e.n, wr, delta: wr - exp, raw: wr - exp, adjusted: false, sold: e.sold / e.n, reliable: Math.abs(wr - exp) > 2 * se, se };
     }).filter((r) => r.item);
     return { rows, base: baseN ? baseW / baseN : null, window: minute === null ? null : ws[0] };
   }

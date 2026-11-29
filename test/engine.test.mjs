@@ -168,3 +168,18 @@ test('phase de lane : la régénération compte (Extra Regen proposé quand les 
   assert.ok(er, 'Extra Regen dans les propositions');
   assert.ok(er.pros.some((p) => /régénération/.test(p)));
 });
+
+test('victoires corrigées : si présentes, elles remplacent l\'écart brut (comparées à la moyenne du héros)', () => {
+  const h = heroId('Rat King');
+  const it = G.items.find((i) => i.cls === 'upgrade_health');
+  const popular = { format: 2, windows: [{ from: 0, to: 3600, heroes: { [h]: {
+    base: 0.5, n: 1000, items: [[it.id, 1000, 0.6, 0.1]],
+    adj: { base: 0.05, n: 1000, items: [[it.id, 1000, 0.03]] },
+  } } }] };
+  E.init({ ...G, popular });
+  const r = E.itemWinRates(h, 5).rows.find((x) => x.id === it.id);
+  assert.ok(r.adjusted);
+  assert.ok(Math.abs(r.delta - (-0.02)) < 1e-9, `delta ${r.delta}`);
+  assert.ok(Math.abs(r.raw - 0.1) < 1e-9);
+  E.init(G);
+});

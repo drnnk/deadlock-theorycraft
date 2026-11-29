@@ -250,7 +250,7 @@
     if (!w) return '<span class="wrb none" title="Pas assez de parties où cet item est acheté à ce moment">victoires : pas de données</span>';
     const d = w.delta * 100;
     const cls = !w.reliable ? 'unsure' : d >= 0 ? 'pos' : 'neg';
-    return `<span class="wrb ${cls}" title="${fmt(w.n)} achats à ce moment, ${fmt(w.wr * 100, 1)} % de victoires">${d >= 0 ? '+' : '−'}${fmt(Math.abs(d), 1)} pts de victoires${w.reliable ? '' : ' (peu sûr)'}</span>`;
+    return `<span class="wrb ${cls}" title="${fmt(w.n)} achats à ce moment, ${fmt(w.wr * 100, 1)} % de victoires${w.adjusted ? `. Corrigé selon l'avance ou le retard en âmes au moment de l'achat (sans correction : ${w.raw >= 0 ? '+' : '−'}${fmt(Math.abs(w.raw * 100), 1)} pts)` : ''}">${d >= 0 ? '+' : '−'}${fmt(Math.abs(d), 1)} pts de victoires${w.reliable ? '' : ' (peu sûr)'}</span>`;
   }
 
   // Atelier : on choisit ensemble, item par item.
@@ -284,7 +284,7 @@
     return `<div class="workshop">
       <div class="section-title" style="margin-top:2px"><span class="tag">Item n° ${st.step}</span><span class="t">On choisit ensemble</span><hr></div>
       <div class="trail">${owned.length ? owned.map((it, k) => `<span class="crumb" title="${esc(it.name)}">${k + 1}. ${esc(it.name)}</span>`).join('<span class="arrow">›</span>') + ` <button class="linkbtn" data-undo="1">annuler le dernier</button>` : '<span class="note">Aucun item pour l\'instant. Voici les pistes pour ton premier achat.</span>'}</div>
-      <p class="note">Vers la minute ${fmt(st.minute, 0)} (environ ${fmt(st.netWorth)} âmes investies). Classées de la meilleure à la moins bonne : calcul (dégâts et survie selon ton profil) × tempo × victoires des joueurs. « pts de victoires » = combien les joueurs qui l'achètent à ce moment gagnent plus (ou moins) que la moyenne du héros. Les cartes ne dépassent pas ${fmt(st.cap)} âmes à cette étape. Clique un nom pour sa fiche complète.</p>
+      <p class="note">Vers la minute ${fmt(st.minute, 0)} (environ ${fmt(st.netWorth)} âmes investies). Classées de la meilleure à la moins bonne : calcul (dégâts et survie selon ton profil) × tempo × victoires des joueurs. « pts de victoires » = combien les joueurs qui l'achètent à ce moment gagnent plus (ou moins) que prévu, en tenant compte de leur avance ou de leur retard en âmes au moment de l'achat (méthode inspirée du « Win Probability Added » de Statlocker). Les cartes ne dépassent pas ${fmt(st.cap)} âmes à cette étape. Clique un nom pour sa fiche complète.</p>
       ${st.lane ? `<p class="lane-note"><b>Phase de lane.</b> On s'échange des tirs et on farm, ce n'est pas un duel à mort : les dégâts comptent pour ${fmt(st.lane.weight * 100)} % (au lieu de ${fmt(st.weight * 100)} %), le farm compte et les choix des joueurs pèsent plus. Cet effet s'efface vers 4 000 âmes investies.</p>` : ''}
       <div class="chips" style="margin:4px 0 10px"><button class="chip ${ui.wsView !== 'graph' ? 'on' : ''}" data-wsview="cards">Cartes</button><button class="chip ${ui.wsView === 'graph' ? 'on' : ''}" data-wsview="graph">Graphique de tous les items</button></div>
       ${ui.wsView === 'graph' ? itemsChart(st) : ''}
